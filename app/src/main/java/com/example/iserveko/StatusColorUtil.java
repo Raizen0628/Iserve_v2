@@ -20,6 +20,7 @@ public final class StatusColorUtil {
         switch (normalized) {
             case "approved":
             case "resolved":
+            case "completed":
                 backgroundColor = ContextCompat.getColor(badge.getContext(), R.color.status_approved_bg);
                 foregroundResource = R.color.status_approved_fg;
                 break;
@@ -27,11 +28,15 @@ public final class StatusColorUtil {
             case "in progress":
             case "ready for pickup":
             case "returned":
+            case "rescheduled":
+            case "reschedule proposed":
                 backgroundColor = ContextCompat.getColor(badge.getContext(), R.color.status_ready_bg);
                 foregroundResource = R.color.status_ready_fg;
                 break;
             case "declined":
             case "dismissed":
+            case "cancelled":
+            case "canceled":
                 backgroundColor = ContextCompat.getColor(badge.getContext(), R.color.status_declined_bg);
                 foregroundResource = R.color.status_declined_fg;
                 break;

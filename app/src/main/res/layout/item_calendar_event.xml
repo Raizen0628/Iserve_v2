@@ -41,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="@color/text_grey" />
+                android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
         <TextView
             android:id="@+id/calendarEventType"

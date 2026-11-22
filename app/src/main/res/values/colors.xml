@@ -11,6 +11,11 @@
     <color name="accent_red">#F44336</color>
     <color name="red">#F44336</color>
 
+    <color name="text_primary">#201A19</color>
+    <color name="text_secondary">#514442</color>
+    <color name="text_hint">#706360</color>
+    <color name="card_background">#FFFFFF</color>
+
     <!-- Material 3 Red & White Palette (#F44336 & #FFFFFFFF) -->
     <color name="primary">#B3261E</color>
     <color name="onPrimary">#FFFFFFFF</color>

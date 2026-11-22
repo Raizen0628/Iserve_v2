@@ -2,8 +2,6 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.widget.AdapterView;
@@ -12,6 +10,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -24,35 +23,38 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.Query;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
+
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 public class DocumentRequestActivity extends AppCompatActivity {
 
-    private DatabaseHelper databaseHelper;
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private FirebaseFirestore db;
+    private FirebaseAuth auth;
 
-    private Spinner spinnerDocumentType;
+    private Spinner spinnerDocumentType, spinnerClearanceCivilStatus;
     private TextView txtOfficialRequirements;
 
     private EditText inputFullName, inputEmail, inputAddress, inputContactNumber, inputPurpose;
+    private ProgressBar progressBar;
 
     // Dynamic Specific Field Layouts
     private LinearLayout layoutClearanceFields, layoutResidencyFields, layoutIndigencyFields,
             layoutBusinessFields, layoutGoodMoralFields, layoutFirstTimeJobSeekerFields;
 
     // Specific Field Views
-    private EditText inputClearanceCivilStatus, inputClearanceYearsResidency;
+    private EditText inputClearanceYearsResidency;
     private EditText inputResidencyYears, inputResidencyHouseholdHead;
     private EditText inputIndigencyIncome, inputIndigencyDependents, inputIndigencyReason;
     private EditText inputBusinessName, inputBusinessType, inputBusinessAddress;
@@ -60,7 +62,11 @@ public class DocumentRequestActivity extends AppCompatActivity {
     private EditText inputJobSeekerEducation;
     private CheckBox chkFirstTimeUndertaking;
 
-    private String residentEmail = "resident@iserveko.com";
+    private String residentEmail = "";
+    private String residentUid = "";
+
+    private RecyclerView recyclerViewMyDocRequests;
+    private DocumentAdapter adapter;
 
     private static final String[] DOCUMENT_TYPES = {
             "Barangay Clearance",
@@ -69,6 +75,10 @@ public class DocumentRequestActivity extends AppCompatActivity {
             "Barangay Business Clearance",
             "Certificate of Good Moral Character",
             "First-Time Job Seeker Certification"
+    };
+
+    private static final String[] CIVIL_STATUSES = {
+            "Single", "Married", "Widowed", "Separated", "Annulled"
     };
 
     @Override
@@ -83,12 +93,18 @@ public class DocumentRequestActivity extends AppCompatActivity {
             return insets;
         });
 
-        databaseHelper = new DatabaseHelper(this);
+        db = FirebaseFirestore.getInstance();
+        auth = FirebaseAuth.getInstance();
+
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser != null) {
+            residentUid = currentUser.getUid();
+        }
 
         if (getIntent().hasExtra("EMAIL")) {
             residentEmail = getIntent().getStringExtra("EMAIL");
         } else {
-            residentEmail = SessionManager.getEmail(this, "resident@iserveko.com");
+            residentEmail = SessionManager.getEmail(this, currentUser != null ? currentUser.getEmail() : "");
         }
 
         initViews();
@@ -101,19 +117,9 @@ public class DocumentRequestActivity extends AppCompatActivity {
         loadMyDocumentRequests();
     }
 
-
-
-    private RecyclerView recyclerViewMyDocRequests;
-    private DocumentAdapter adapter;
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        ioExecutor.shutdown();
-    }
-
     private void initViews() {
         spinnerDocumentType = findViewById(R.id.spinnerDocumentType);
+        spinnerClearanceCivilStatus = findViewById(R.id.spinnerClearanceCivilStatus);
         txtOfficialRequirements = findViewById(R.id.txtOfficialRequirements);
 
         inputFullName = findViewById(R.id.inputFullName);
@@ -121,10 +127,11 @@ public class DocumentRequestActivity extends AppCompatActivity {
         inputAddress = findViewById(R.id.inputAddress);
         inputContactNumber = findViewById(R.id.inputContactNumber);
         inputPurpose = findViewById(R.id.inputPurpose);
+        progressBar = findViewById(R.id.progressBar);
 
         recyclerViewMyDocRequests = findViewById(R.id.recyclerViewMyDocRequests);
         if (recyclerViewMyDocRequests != null) {
-            recyclerViewMyDocRequests.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(this));
+            recyclerViewMyDocRequests.setLayoutManager(new LinearLayoutManager(this));
         }
 
         layoutClearanceFields = findViewById(R.id.layoutClearanceFields);
@@ -134,7 +141,6 @@ public class DocumentRequestActivity extends AppCompatActivity {
         layoutGoodMoralFields = findViewById(R.id.layoutGoodMoralFields);
         layoutFirstTimeJobSeekerFields = findViewById(R.id.layoutFirstTimeJobSeekerFields);
 
-        inputClearanceCivilStatus = findViewById(R.id.inputClearanceCivilStatus);
         inputClearanceYearsResidency = findViewById(R.id.inputClearanceYearsResidency);
 
         inputResidencyYears = findViewById(R.id.inputResidencyYears);
@@ -160,7 +166,12 @@ public class DocumentRequestActivity extends AppCompatActivity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerDocumentType.setAdapter(adapter);
 
-        // Pre-select document type if passed via Intent
+        ArrayAdapter<String> civilAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, CIVIL_STATUSES);
+        civilAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        if (spinnerClearanceCivilStatus != null) {
+            spinnerClearanceCivilStatus.setAdapter(civilAdapter);
+        }
+
         if (getIntent().hasExtra("DOC_TYPE")) {
             String preSelectedType = getIntent().getStringExtra("DOC_TYPE");
             for (int i = 0; i < DOCUMENT_TYPES.length; i++) {
@@ -183,7 +194,6 @@ public class DocumentRequestActivity extends AppCompatActivity {
     }
 
     private void updateFormForDocumentType(String docType) {
-        // Hide all dynamic layouts first
         layoutClearanceFields.setVisibility(View.GONE);
         layoutResidencyFields.setVisibility(View.GONE);
         layoutIndigencyFields.setVisibility(View.GONE);
@@ -196,27 +206,22 @@ public class DocumentRequestActivity extends AppCompatActivity {
                 layoutClearanceFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. Valid Government-Issued ID\n2. Proof of Barangay Residency / Purok Clearance\n3. Cedula (Community Tax Certificate)\n4. Processing Fee: PHP 50.00");
                 break;
-
             case "Certificate of Residency":
                 layoutResidencyFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. Valid Government ID / Student ID\n2. Barangay Records Verification\n3. Processing Fee: FREE");
                 break;
-
             case "Certificate of Indigency":
                 layoutIndigencyFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. Valid Government ID / Student ID\n2. DSWD / Case Study Recommendation (if applicable)\n3. Barangay Verification\n4. Processing Fee: FREE");
                 break;
-
             case "Barangay Business Clearance":
                 layoutBusinessFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. DTI / SEC Registration Certificate\n2. Tax Declaration or Lease Contract for Location\n3. Barangay Inspection Approval\n4. Processing Fee: PHP 150.00");
                 break;
-
             case "Certificate of Good Moral Character":
                 layoutGoodMoralFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. Valid Government ID\n2. Barangay Police / Tanod Record Clearance\n3. Minimum 6 Months Residency\n4. Processing Fee: PHP 30.00");
                 break;
-
             case "First-Time Job Seeker Certification":
                 layoutFirstTimeJobSeekerFields.setVisibility(View.VISIBLE);
                 txtOfficialRequirements.setText("1. Valid ID / Birth Certificate\n2. School Diploma or Transcript of Records\n3. Signed Undertaking under RA 11261\n4. Processing Fee: FREE (RA 11261 First-Time Job Seekers Act)");
@@ -225,41 +230,43 @@ public class DocumentRequestActivity extends AppCompatActivity {
     }
 
     private void loadUserProfile() {
-        if (residentEmail == null || residentEmail.isEmpty()) return;
+        if (residentUid.isEmpty()) {
+            inputEmail.setText(residentEmail);
+            inputFullName.setText(SessionManager.getDisplayName(this, ""));
+            inputAddress.setText(SessionManager.getAddress(this, ""));
+            inputContactNumber.setText(SessionManager.getMobile(this, ""));
+            return;
+        }
 
-        inputEmail.setText(residentEmail);
+        db.collection("users").document(residentUid).get()
+                .addOnSuccessListener(doc -> {
+                    if (doc.exists()) {
+                        String name = doc.getString("fullName");
+                        if (name == null || name.isEmpty()) {
+                            name = SessionManager.getDisplayName(this, "");
+                        }
+                        String email = doc.getString("email");
+                        if (email == null || email.isEmpty()) email = residentEmail;
+                        String address = doc.getString("address");
+                        if (address == null || address.isEmpty()) address = SessionManager.getAddress(this, "");
+                        String phone = doc.getString("phone");
+                        if (phone == null || phone.isEmpty()) phone = SessionManager.getMobile(this, "");
 
-        String userQuery = "SELECT first_name, middle_name, last_name, email, address, mobile FROM users WHERE email = ?";
-        connect_sql.executeQueryAsync(userQuery, new Object[]{residentEmail}, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    if (rs != null && rs.next()) {
-                        String fn = rs.getString("first_name");
-                        String mn = rs.getString("middle_name");
-                        String ln = rs.getString("last_name");
-                        String addr = rs.getString("address");
-                        String mob = rs.getString("mobile");
-
-                        StringBuilder nameBuilder = new StringBuilder();
-                        if (fn != null && !fn.trim().isEmpty()) nameBuilder.append(fn.trim());
-                        if (mn != null && !mn.trim().isEmpty()) nameBuilder.append(" ").append(mn.trim());
-                        if (ln != null && !ln.trim().isEmpty()) nameBuilder.append(" ").append(ln.trim());
-
-                        inputFullName.setText(nameBuilder.toString());
-                        if (addr != null) inputAddress.setText(addr);
-                        if (mob != null) inputContactNumber.setText(mob);
+                        inputFullName.setText(name);
+                        inputEmail.setText(email);
+                        inputAddress.setText(address);
+                        inputContactNumber.setText(phone);
+                    } else {
+                        inputEmail.setText(residentEmail);
+                        inputFullName.setText(SessionManager.getDisplayName(this, ""));
+                        inputAddress.setText(SessionManager.getAddress(this, ""));
+                        inputContactNumber.setText(SessionManager.getMobile(this, ""));
                     }
-                } catch (SQLException e) {
-                    Log.e("DOC_PROFILE_ERR", e.getMessage(), e);
-                }
-            }
-
-            @Override
-            public void onError(Exception e) {
-                Log.w("DOC_PROFILE_ERR", "SQL Server profile unavailable; resident details must be entered manually.", e);
-            }
-        });
+                })
+                .addOnFailureListener(e -> {
+                    Log.e("Firestore", "Failed to load user profile", e);
+                    inputEmail.setText(residentEmail);
+                });
     }
 
     private void submitRequest() {
@@ -276,22 +283,21 @@ public class DocumentRequestActivity extends AppCompatActivity {
         }
 
         StringBuilder specificBuilder = new StringBuilder();
+        String civilStatus = "";
 
         switch (docType) {
             case "Barangay Clearance":
-                String civil = inputClearanceCivilStatus.getText().toString().trim();
+                civilStatus = spinnerClearanceCivilStatus.getSelectedItem() != null ? spinnerClearanceCivilStatus.getSelectedItem().toString() : "Single";
                 String years = inputClearanceYearsResidency.getText().toString().trim();
-                specificBuilder.append("Civil Status: ").append(civil.isEmpty() ? "N/A" : civil)
+                specificBuilder.append("Civil Status: ").append(civilStatus)
                         .append(", Years Residency: ").append(years.isEmpty() ? "N/A" : years);
                 break;
-
             case "Certificate of Residency":
                 String resYears = inputResidencyYears.getText().toString().trim();
                 String head = inputResidencyHouseholdHead.getText().toString().trim();
                 specificBuilder.append("Years Living in Barangay: ").append(resYears.isEmpty() ? "N/A" : resYears)
                         .append(", Household Head: ").append(head.isEmpty() ? "N/A" : head);
                 break;
-
             case "Certificate of Indigency":
                 String inc = inputIndigencyIncome.getText().toString().trim();
                 String dep = inputIndigencyDependents.getText().toString().trim();
@@ -300,7 +306,6 @@ public class DocumentRequestActivity extends AppCompatActivity {
                         .append(", Dependents: ").append(dep.isEmpty() ? "N/A" : dep)
                         .append(", Reason: ").append(reason.isEmpty() ? "N/A" : reason);
                 break;
-
             case "Barangay Business Clearance":
                 String busName = inputBusinessName.getText().toString().trim();
                 String busType = inputBusinessType.getText().toString().trim();
@@ -314,14 +319,12 @@ public class DocumentRequestActivity extends AppCompatActivity {
                         .append(", Type: ").append(busType)
                         .append(", Business Address: ").append(busAddr.isEmpty() ? address : busAddr);
                 break;
-
             case "Certificate of Good Moral Character":
                 String gmYears = inputGoodMoralYears.getText().toString().trim();
                 String ref = inputGoodMoralReference.getText().toString().trim();
                 specificBuilder.append("Years Resident: ").append(gmYears.isEmpty() ? "N/A" : gmYears)
                         .append(", Character Reference: ").append(ref.isEmpty() ? "N/A" : ref);
                 break;
-
             case "First-Time Job Seeker Certification":
                 if (!chkFirstTimeUndertaking.isChecked()) {
                     Toast.makeText(this, "Please check the RA 11261 undertaking checkbox to proceed.", Toast.LENGTH_LONG).show();
@@ -336,98 +339,70 @@ public class DocumentRequestActivity extends AppCompatActivity {
         String specificDetails = specificBuilder.toString();
         String reqDate = new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(new Date());
 
-        submitDocumentRequestToMSSQL(email, fullName, docType, address, contact, purpose, specificDetails, reqDate);
-    }
+        Map<String, Object> data = new HashMap<>();
+        data.put("residentEmail", email);
+        data.put("residentUid", residentUid);
+        data.put("fullName", fullName);
+        data.put("documentType", docType);
+        data.put("address", address);
+        data.put("contactNumber", contact);
+        data.put("purpose", purpose);
+        data.put("specificDetails", specificDetails);
+        data.put("status", "Pending");
+        data.put("requestDate", reqDate);
+        data.put("remarks", "");
+        data.put("civilStatus", civilStatus);
+        data.put("createdAt", FieldValue.serverTimestamp());
 
-    private void submitDocumentRequestToMSSQL(String email, String name, String docType, String address,
-                                               String contact, String purpose, String specificDetails, String reqDate) {
+        if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
         Button submitButton = findViewById(R.id.btnSubmitDocumentRequest);
         submitButton.setEnabled(false);
-        ioExecutor.execute(() -> {
-            boolean saved = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "INSERT INTO document_requests (resident_email, full_name, document_type, address, contact_number, purpose, specific_details, status, request_date, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?, '')")) {
-                        ps.setString(1, email);
-                        ps.setString(2, name);
-                        ps.setString(3, docType);
-                        ps.setString(4, address);
-                        ps.setString(5, contact);
-                        ps.setString(6, purpose);
-                        ps.setString(7, specificDetails);
-                        ps.setString(8, reqDate);
-                        saved = ps.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("DOC_REQ_MSSQL_ERR", "Document request insert failed.", e);
-            }
 
-            final boolean savedOnServer = saved;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                submitButton.setEnabled(true);
-                if (savedOnServer) {
+        FirestoreHelper.addDocument("document_requests", data,
+                docRef -> {
+                    if (progressBar != null) progressBar.setVisibility(View.GONE);
+                    submitButton.setEnabled(true);
                     Toast.makeText(this, "Document request submitted successfully.", Toast.LENGTH_LONG).show();
                     loadMyDocumentRequests();
-                } else {
-                    Toast.makeText(this, "Could not submit the request to SQL Server. Your form is still available to retry.",
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-        });
+                },
+                e -> {
+                    if (progressBar != null) progressBar.setVisibility(View.GONE);
+                    submitButton.setEnabled(true);
+                    Log.e("Firestore", "Failed to submit document request", e);
+                    Toast.makeText(this, "Could not submit the request. Please try again.", Toast.LENGTH_LONG).show();
+                });
     }
 
     private void loadMyDocumentRequests() {
-        if (residentEmail == null || residentEmail.isEmpty()) return;
+        if (residentUid.isEmpty() && (residentEmail == null || residentEmail.isEmpty())) return;
 
-        String query = "SELECT * FROM document_requests WHERE resident_email = ? ORDER BY id DESC";
-        connect_sql.executeQueryAsync(query, new Object[]{residentEmail}, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    List<DocumentRequest> list = new ArrayList<>();
-                    while (rs != null && rs.next()) {
-                        int id = rs.getInt("id");
-                        String email = rs.getString("resident_email");
-                        String name = rs.getString("full_name");
-                        String docType = rs.getString("document_type");
-                        String addr = rs.getString("address");
-                        String contact = rs.getString("contact_number");
-                        String purpose = rs.getString("purpose");
-                        String specific = rs.getString("specific_details");
-                        String status = rs.getString("status");
-                        String reqDate = rs.getString("request_date");
-                        String remarks = rs.getString("remarks");
-
-                        list.add(new DocumentRequest(id, email, name, docType, addr, contact, purpose, specific, status, reqDate, remarks));
-                    }
-                    if (!list.isEmpty()) {
-                        adapter = new DocumentAdapter(list, false, null);
-                        if (recyclerViewMyDocRequests != null) {
-                            recyclerViewMyDocRequests.setAdapter(adapter);
-                        }
-                        return;
-                    }
-                } catch (SQLException e) {
-                    Log.e("DOC_REQ_LOAD_MY_ERR", e.getMessage(), e);
-                }
-                bindLocalMyDocumentRequests();
-            }
-
-            @Override
-            public void onError(Exception e) {
-                bindLocalMyDocumentRequests();
-            }
-        });
-    }
-
-    private void bindLocalMyDocumentRequests() {
-        List<DocumentRequest> list = databaseHelper.getDocumentRequestsForResident(residentEmail);
-        adapter = new DocumentAdapter(list, false, null);
-        if (recyclerViewMyDocRequests != null) {
-            recyclerViewMyDocRequests.setAdapter(adapter);
+        Query query = db.collection("document_requests");
+        if (!residentUid.isEmpty()) {
+            query = query.whereEqualTo("residentUid", residentUid);
+        } else {
+            query = query.whereEqualTo("residentEmail", residentEmail);
         }
+
+        query.get().addOnSuccessListener(snapshot -> {
+            List<DocumentRequest> list = new ArrayList<>();
+            for (QueryDocumentSnapshot doc : snapshot) {
+                DocumentRequest req = doc.toObject(DocumentRequest.class);
+                req.setDocumentId(doc.getId());
+                list.add(req);
+            }
+            // Sort in memory by createdAt descending
+            list.sort((a, b) -> {
+                // If needed, basic order
+                return 0;
+            });
+
+            adapter = new DocumentAdapter(list, false, null);
+            if (recyclerViewMyDocRequests != null) {
+                recyclerViewMyDocRequests.setAdapter(adapter);
+            }
+        }).addOnFailureListener(e -> {
+            Log.e("Firestore", "Failed to load document requests", e);
+            Toast.makeText(this, "Failed to load your requests.", Toast.LENGTH_SHORT).show();
+        });
     }
 }

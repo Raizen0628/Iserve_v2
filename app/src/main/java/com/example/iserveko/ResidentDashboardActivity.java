@@ -3,6 +3,7 @@ package com.example.iserveko;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
 import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
@@ -15,11 +16,11 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ResidentDashboardActivity extends AppCompatActivity {
 
-    private DatabaseHelper databaseHelper;
     private TextView txtDashAnnTitle, txtDashAnnDate, txtDashAnnDesc;
 
     private String getCurrentEmail() {
@@ -40,8 +41,6 @@ public class ResidentDashboardActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
-
-        databaseHelper = new DatabaseHelper(this);
 
         txtDashAnnTitle = findViewById(R.id.txtDashAnnTitle);
         txtDashAnnDate = findViewById(R.id.txtDashAnnDate);
@@ -95,6 +94,12 @@ public class ResidentDashboardActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
+        findViewById(R.id.cardRondaRequest).setOnClickListener(v -> {
+            Intent intent = new Intent(this, RondaRequestResidentActivity.class);
+            intent.putExtra("EMAIL", getCurrentEmail());
+            startActivity(intent);
+        });
+
         setupBottomNavigation();
 
         loadLatestAnnouncement();
@@ -143,47 +148,59 @@ public class ResidentDashboardActivity extends AppCompatActivity {
 
     private void updateResidentGreeting() {
         TextView greeting = findViewById(R.id.txtResidentGreeting);
-        if (greeting == null) return;
-        String name = SessionManager.getDisplayName(this, "").trim();
-        greeting.setText(name.isEmpty() ? "Welcome" : "Welcome, " + name);
+        if (greeting != null) {
+            String name = SessionManager.getDisplayName(this, "").trim();
+            String firstName = name.isEmpty() ? "Resident" : name.split("\\s+")[0];
+            greeting.setText("Welcome, " + firstName);
+        }
+        TextView headerGreeting = findViewById(R.id.txtHeaderGreeting);
+        if (headerGreeting != null) {
+            String name = SessionManager.getDisplayName(this, "").trim();
+            String firstName = name.isEmpty() ? "Resident" : name.split("\\s+")[0];
+            headerGreeting.setText("Mabuhay, " + firstName);
+        }
+        View headerProfile = findViewById(R.id.headerProfileLayout);
+        if (headerProfile != null) {
+            headerProfile.setOnClickListener(v -> {
+                Intent intent = new Intent(this, profile.class);
+                intent.putExtra("EMAIL", getCurrentEmail());
+                intent.putExtra("IS_OFFICIAL", false);
+                startActivity(intent);
+            });
+        }
     }
 
     private void loadLatestAnnouncement() {
-        String query = "SELECT TOP 1 * FROM announcements ORDER BY is_pinned DESC, id DESC";
-        connect_sql.executeQueryAsync(query, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    if (rs != null && rs.next()) {
-                        txtDashAnnTitle.setText(rs.getString("title"));
-                        txtDashAnnDate.setText(rs.getString("date"));
-                        txtDashAnnDesc.setText(rs.getString("description"));
-                        return;
+        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("announcements")
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    List<Announcement> list = new ArrayList<>();
+                    for (com.google.firebase.firestore.QueryDocumentSnapshot doc : snapshot) {
+                        Announcement ann = doc.toObject(Announcement.class);
+                        ann.setDocumentId(doc.getId());
+                        list.add(ann);
                     }
-                } catch (SQLException e) {
-                    Log.e("MSSQL_DASH_ANN_ERROR", e.getMessage(), e);
-                }
-                loadLocalLatestAnnouncement();
-            }
-
-            @Override
-            public void onError(Exception e) {
-                loadLocalLatestAnnouncement();
-            }
-        });
-    }
-
-    private void loadLocalLatestAnnouncement() {
-        List<Announcement> list = databaseHelper.getAllAnnouncements();
-        if (list != null && !list.isEmpty()) {
-            Announcement latest = list.get(0);
-            txtDashAnnTitle.setText(latest.getTitle());
-            txtDashAnnDate.setText(latest.getDate());
-            txtDashAnnDesc.setText(latest.getDescription());
-        } else {
-            txtDashAnnTitle.setText("No announcements available");
-            txtDashAnnDate.setText("");
-            txtDashAnnDesc.setText("Check back later for updates from your barangay.");
-        }
+                    list.sort((a, b) -> {
+                        if (a.isPinned() != b.isPinned()) {
+                            return Boolean.compare(b.isPinned(), a.isPinned());
+                        }
+                        return b.getDocumentId().compareTo(a.getDocumentId());
+                    });
+                    if (!list.isEmpty()) {
+                        Announcement latest = list.get(0);
+                        txtDashAnnTitle.setText(latest.getTitle());
+                        txtDashAnnDate.setText(latest.getDate());
+                        txtDashAnnDesc.setText(latest.getDescription());
+                    } else {
+                        txtDashAnnTitle.setText("No announcements available");
+                        txtDashAnnDate.setText("");
+                        txtDashAnnDesc.setText("Check back later for updates from your barangay.");
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    txtDashAnnTitle.setText("No announcements available");
+                    txtDashAnnDate.setText("");
+                    txtDashAnnDesc.setText("Check back later for updates from your barangay.");
+                });
     }
 }

@@ -38,7 +38,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackgroundBorderless"
-                app:cardBackgroundColor="@color/white"
+                app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="4dp"
                 app:strokeWidth="0dp">
@@ -51,7 +51,7 @@
                     android:contentDescription="@string/back_label"
                     android:rotation="180"
                     android:src="@drawable/ic_arrow_next"
-                    app:tint="#F44336" />
+                    app:tint="?attr/colorPrimary" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Title + subtitle -->
@@ -91,7 +91,7 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                app:cardBackgroundColor="#FFEBEE"
+                app:cardBackgroundColor="@color/dash_red_light"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -113,7 +113,7 @@
             android:layout_marginTop="8dp"
             android:layout_marginEnd="16dp"
             android:layout_marginBottom="12dp"
-            app:cardBackgroundColor="@color/white"
+            app:cardBackgroundColor="?attr/colorSurface"
             app:cardCornerRadius="28dp"
             app:cardElevation="3dp"
             app:strokeWidth="0dp">
@@ -167,12 +167,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="@color/white"
+        android:background="?attr/colorSurface"
         app:elevation="8dp"
         app:itemIconTint="@color/nav_item_color"
         app:itemPaddingBottom="4dp"
         app:itemPaddingTop="4dp"
-        app:itemRippleColor="#33F44336"
+        app:itemRippleColor="?attr/colorControlHighlight"
         app:itemTextAppearanceActive="@style/BottomNavText"
         app:itemTextAppearanceInactive="@style/BottomNavText"
         app:itemTextColor="@color/nav_item_color"

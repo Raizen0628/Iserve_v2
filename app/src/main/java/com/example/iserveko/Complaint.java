@@ -1,89 +1,206 @@
 package com.example.iserveko;
 
+import com.google.firebase.Timestamp;
+import com.google.firebase.firestore.DocumentId;
+import com.google.firebase.firestore.PropertyName;
+
 import java.io.Serializable;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
 
 /**
- * Data model for resident complaints, reports, and feedback.
+ * Data model for resident complaints, reports, and feedback stored in Firestore.
  */
 public class Complaint implements Serializable {
-    private final int complaintId;
-    private final String residentEmail;
-    private final String residentName;
-    private final String category;
-    private final String subject;
-    private final String description;
-    private final String status;
-    private final String submittedAt;
-    private final String officialRemarks;
-    private final String location;
-    private final boolean isReport;
+    @DocumentId
+    private String id;
+    private String Category;
+    private String Subject;
+    private String Description;
+    private String Location;
+    private String Status;
+    private String ResidentEmail;
+    private String ResidentName;
+    private String ResidentUid;
+    private String ResidentPhone;
+    private String ResidentAddress;
+    private String OfficialRemarks;
+    private String decidedAt;
+    private String decidedBy;
+    private Timestamp SubmittedAt;
+    private boolean isReport;
 
-    public Complaint(int complaintId, String residentEmail, String residentName,
-                     String category, String subject, String description,
-                     String status, String submittedAt, String officialRemarks,
-                     String location) {
-        this(complaintId, residentEmail, residentName, category, subject, description,
-                status, submittedAt, officialRemarks, location, "Report".equalsIgnoreCase(category));
+    public Complaint() {
+        // Required for Firestore deserialization
     }
 
-    public Complaint(int complaintId, String residentEmail, String residentName,
-                     String category, String subject, String description,
-                     String status, String submittedAt, String officialRemarks,
-                     String location, boolean isReport) {
-        this.complaintId = complaintId;
-        this.residentEmail = residentEmail != null ? residentEmail : "";
-        this.residentName = residentName != null ? residentName : "";
-        this.category = category != null ? category : "";
-        this.subject = subject != null ? subject : "";
-        this.description = description != null ? description : "";
-        this.status = status != null ? status : "Pending";
-        this.submittedAt = submittedAt != null ? submittedAt : "";
-        this.officialRemarks = officialRemarks != null ? officialRemarks : "";
-        this.location = location != null ? location : "";
-        this.isReport = isReport;
+    @DocumentId
+    public String getId() {
+        return id;
     }
 
-    public int getComplaintId() {
-        return complaintId;
+    public void setId(String id) {
+        this.id = id;
     }
 
-    public String getResidentEmail() {
-        return residentEmail;
-    }
-
-    public String getResidentName() {
-        return residentName;
-    }
-
+    @PropertyName("Category")
     public String getCategory() {
-        return category;
+        return Category != null ? Category : "";
     }
 
+    @PropertyName("Category")
+    public void setCategory(String category) {
+        Category = category;
+    }
+
+    @PropertyName("Subject")
     public String getSubject() {
-        return subject;
+        return Subject != null ? Subject : "";
     }
 
+    @PropertyName("Subject")
+    public void setSubject(String subject) {
+        Subject = subject;
+    }
+
+    @PropertyName("Description")
     public String getDescription() {
-        return description;
+        return Description != null ? Description : "";
     }
 
+    @PropertyName("Description")
+    public void setDescription(String description) {
+        Description = description;
+    }
+
+    @PropertyName("Location")
+    public String getLocation() {
+        return Location != null ? Location : "";
+    }
+
+    @PropertyName("Location")
+    public void setLocation(String location) {
+        Location = location;
+    }
+
+    @PropertyName("Status")
     public String getStatus() {
-        return status;
+        return Status != null ? Status : "Pending";
+    }
+
+    @PropertyName("Status")
+    public void setStatus(String status) {
+        Status = status;
+    }
+
+    @PropertyName("ResidentEmail")
+    public String getResidentEmail() {
+        return ResidentEmail != null ? ResidentEmail : "";
+    }
+
+    @PropertyName("ResidentEmail")
+    public void setResidentEmail(String residentEmail) {
+        ResidentEmail = residentEmail;
+    }
+
+    @PropertyName("ResidentName")
+    public String getResidentName() {
+        return ResidentName != null ? ResidentName : "";
+    }
+
+    @PropertyName("ResidentName")
+    public void setResidentName(String residentName) {
+        ResidentName = residentName;
+    }
+
+    @PropertyName("ResidentUid")
+    public String getResidentUid() {
+        return ResidentUid != null ? ResidentUid : "";
+    }
+
+    @PropertyName("ResidentUid")
+    public void setResidentUid(String residentUid) {
+        ResidentUid = residentUid;
+    }
+
+    @PropertyName("ResidentPhone")
+    public String getResidentPhone() {
+        return ResidentPhone != null ? ResidentPhone : "";
+    }
+
+    @PropertyName("ResidentPhone")
+    public void setResidentPhone(String residentPhone) {
+        ResidentPhone = residentPhone;
+    }
+
+    @PropertyName("ResidentAddress")
+    public String getResidentAddress() {
+        return ResidentAddress != null ? ResidentAddress : "";
+    }
+
+    @PropertyName("ResidentAddress")
+    public void setResidentAddress(String residentAddress) {
+        ResidentAddress = residentAddress;
+    }
+
+    @PropertyName("OfficialRemarks")
+    public String getOfficialRemarks() {
+        return OfficialRemarks != null ? OfficialRemarks : "";
+    }
+
+    @PropertyName("OfficialRemarks")
+    public void setOfficialRemarks(String officialRemarks) {
+        OfficialRemarks = officialRemarks;
+    }
+
+    @PropertyName("decidedAt")
+    public String getDecidedAt() {
+        return decidedAt != null ? decidedAt : "";
+    }
+
+    @PropertyName("decidedAt")
+    public void setDecidedAt(String decidedAt) {
+        this.decidedAt = decidedAt;
+    }
+
+    @PropertyName("decidedBy")
+    public String getDecidedBy() {
+        return decidedBy != null ? decidedBy : "";
+    }
+
+    @PropertyName("decidedBy")
+    public void setDecidedBy(String decidedBy) {
+        this.decidedBy = decidedBy;
+    }
+
+    @PropertyName("SubmittedAt")
+    public Timestamp getSubmittedAtTimestamp() {
+        return SubmittedAt;
+    }
+
+    @PropertyName("SubmittedAt")
+    public void setSubmittedAtTimestamp(Timestamp submittedAt) {
+        SubmittedAt = submittedAt;
     }
 
     public String getSubmittedAt() {
-        return submittedAt;
-    }
-
-    public String getOfficialRemarks() {
-        return officialRemarks;
-    }
-
-    public String getLocation() {
-        return location;
+        if (SubmittedAt != null) {
+            SimpleDateFormat dateFormat = new SimpleDateFormat(
+                    "MMM dd, yyyy hh:mm a", Locale.getDefault());
+            return dateFormat.format(SubmittedAt.toDate());
+        }
+        return "";
     }
 
     public boolean isReport() {
         return isReport;
+    }
+
+    public void setReport(boolean report) {
+        isReport = report;
+    }
+
+    public int getComplaintId() {
+        return id != null ? id.hashCode() : 0;
     }
 }

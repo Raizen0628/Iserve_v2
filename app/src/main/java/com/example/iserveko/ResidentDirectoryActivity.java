@@ -2,15 +2,12 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -21,14 +18,12 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class ResidentDirectoryActivity extends AppCompatActivity {
 
@@ -37,6 +32,7 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
     private TextView txtResidentCount, txtEmptyDirectory;
     private EditText inputSearch;
     private String officialEmail = "";
+    private ListenerRegistration listenerRegistration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -82,7 +78,21 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
         });
 
         setupBottomNavigation();
-        loadResidentsFromMSSQL();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListener();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+            listenerRegistration = null;
+        }
     }
 
     private void setupBottomNavigation() {
@@ -116,60 +126,41 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
         });
     }
 
-    private void loadResidentsFromMSSQL() {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        Handler handler = new Handler(Looper.getMainLooper());
+    private void startRealtimeListener() {
+        if (isFinishing() || isDestroyed()) return;
+        if (listenerRegistration != null) listenerRegistration.remove();
 
-        executor.execute(() -> {
-            List<ResidentUser> list = new ArrayList<>();
-            boolean success = false;
-
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    String query = "SELECT * FROM users WHERE role = 'Resident' OR role IS NULL OR role NOT LIKE '%Official%' ORDER BY last_name ASC, first_name ASC";
-                    try (Statement stmt = con.createStatement();
-                         ResultSet rs = stmt.executeQuery(query)) {
-                        while (rs.next()) {
-                            int id = rs.getInt("id");
-                            String firstName = rs.getString("first_name");
-                            String middleName = "";
-                            try { middleName = rs.getString("middle_name"); } catch (Exception ignored) {}
-                            String lastName = rs.getString("last_name");
-                            String email = rs.getString("email");
-                            String address = "";
-                            try { address = rs.getString("address"); } catch (Exception ignored) {}
-                            String mobile = "";
-                            try { mobile = rs.getString("mobile"); } catch (Exception ignored) {}
-                            String role = "";
-                            try { role = rs.getString("role"); } catch (Exception ignored) {}
-
-                            list.add(new ResidentUser(id, firstName, middleName, lastName, email, address, mobile, role));
-                        }
-                        success = true;
+        listenerRegistration = FirebaseFirestore.getInstance().collection("users")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e("Firestore", "Resident directory listener error", error);
+                        return;
                     }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_RESIDENTS_ERROR", "Error fetching residents: " + e.getMessage(), e);
-            }
+                    List<ResidentUser> list = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (QueryDocumentSnapshot doc : snapshot) {
+                            String role = doc.getString("role");
+                            if (role == null) role = doc.getString("Role");
+                            if (role == null) role = "resident";
 
-            final boolean isMssqlSuccess = success;
-            final List<ResidentUser> finalMssqlList = list;
+                            if ("resident".equalsIgnoreCase(role)) {
+                                ResidentUser user = doc.toObject(ResidentUser.class);
+                                user.setDocumentId(doc.getId());
+                                list.add(user);
+                            }
+                        }
+                    }
+                    list.sort((a, b) -> a.getFullName().compareToIgnoreCase(b.getFullName()));
 
-            handler.post(() -> {
-                bindResidentsList(finalMssqlList);
-                if (!isMssqlSuccess) {
-                    Toast.makeText(ResidentDirectoryActivity.this,
-                            "Unable to load residents. Connect to SQL Server and try again.",
-                            Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+                    bindResidentsList(list);
+                });
     }
 
     private void bindResidentsList(List<ResidentUser> residentList) {
         adapter = new ResidentAdapter(residentList);
         recyclerView.setAdapter(adapter);
-        if (inputSearch != null && !inputSearch.getText().toString().isEmpty()) {
+        if (inputSearch != null && inputSearch.getText() != null && !inputSearch.getText().toString().isEmpty()) {
             adapter.filter(inputSearch.getText().toString());
         }
         updateCountAndEmptyState();

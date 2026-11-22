@@ -68,7 +68,7 @@
                 android:minWidth="48dp"
                 android:padding="0dp"
                 android:text="@string/inventory_decrease_symbol"
-                android:textColor="#F44336"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
@@ -96,7 +96,7 @@
                 android:minWidth="48dp"
                 android:padding="0dp"
                 android:text="@string/inventory_increase_symbol"
-                android:textColor="#F44336"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="24sp"
                 android:textStyle="bold" />
 

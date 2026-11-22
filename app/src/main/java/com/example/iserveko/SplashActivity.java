@@ -17,8 +17,21 @@ public class SplashActivity extends AppCompatActivity {
         setContentView(R.layout.activity_splash);
 
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            Intent intent = new Intent(SplashActivity.this, MainActivity.class);
-            startActivity(intent);
+            String savedEmail = SessionManager.getEmail(SplashActivity.this, "").trim();
+            if (!savedEmail.isEmpty()) {
+                boolean isOfficial = SessionManager.isOfficial(SplashActivity.this, false);
+                Intent intent;
+                if (isOfficial) {
+                    intent = new Intent(SplashActivity.this, OfficialDashboardActivity.class);
+                } else {
+                    intent = new Intent(SplashActivity.this, ResidentDashboardActivity.class);
+                }
+                intent.putExtra("EMAIL", savedEmail);
+                startActivity(intent);
+            } else {
+                Intent intent = new Intent(SplashActivity.this, MainActivity.class);
+                startActivity(intent);
+            }
             finish();
         }, 1800);
     }

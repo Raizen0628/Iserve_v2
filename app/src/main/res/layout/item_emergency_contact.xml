@@ -5,10 +5,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="20dp"
     app:cardElevation="3dp"
-    app:strokeColor="#E0E0E0"
+    app:strokeColor="?attr/colorOutline"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -27,7 +27,7 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                app:cardBackgroundColor="#FFEBEE"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:cardCornerRadius="22dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -38,7 +38,7 @@
                     android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_emergency_call"
-                    app:tint="#F44336"
+                    app:tint="?attr/colorPrimary"
                     tools:ignore="ContentDescription" />
             </com.google.android.material.card.MaterialCardView>
 
@@ -50,7 +50,7 @@
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="@color/black"
+                android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold"
                 tools:text="Lipa CDRRMO (Lipa Rescue)" />
 
@@ -61,7 +61,7 @@
                 android:background="@drawable/bg_pinned_badge"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:textColor="#F44336"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone"
@@ -74,7 +74,7 @@
             android:layout_height="1dp"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="8dp"
-            android:background="#14000000" />
+            android:background="?attr/colorOutline" />
 
         <!-- Numbers container -->
         <LinearLayout

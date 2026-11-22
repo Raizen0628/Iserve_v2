@@ -6,7 +6,7 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="7dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="22dp"
     app:cardElevation="4dp"
     app:strokeWidth="0dp">
@@ -28,7 +28,7 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                app:cardBackgroundColor="#FFEBEE"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:cardCornerRadius="22dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -38,7 +38,7 @@
                     android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:src="@android:drawable/ic_menu_myplaces"
-                    app:tint="#F44336"
+                    app:tint="?attr/colorPrimary"
                     tools:ignore="ContentDescription" />
             </com.google.android.material.card.MaterialCardView>
 
@@ -94,7 +94,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="#F7F7F7"
+            app:cardBackgroundColor="?attr/colorSurfaceVariant"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -134,7 +134,7 @@
                     android:layout_width="1dp"
                     android:layout_height="match_parent"
                     android:layout_marginHorizontal="12dp"
-                    android:background="#14000000" />
+                    android:background="?attr/colorOutline" />
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -223,7 +223,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Approve"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="13sp"
                 app:cornerRadius="22dp" />
 
@@ -237,7 +237,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Mark Returned"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="13sp"
                 android:visibility="gone"
                 app:cornerRadius="22dp" />
@@ -277,7 +277,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Return Equipment"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="13sp"
                 android:visibility="gone"
                 app:cornerRadius="22dp" />

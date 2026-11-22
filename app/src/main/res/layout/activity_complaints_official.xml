@@ -25,7 +25,7 @@
             android:rotation="180"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_next"
-            app:tint="#F44336" />
+            app:tint="?attr/colorPrimary" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -118,7 +118,7 @@
                 android:gravity="center"
                 android:padding="24dp"
                 android:text="@string/complaints_empty"
-                android:textColor="@color/text_grey"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:visibility="gone" />
 
         </FrameLayout>

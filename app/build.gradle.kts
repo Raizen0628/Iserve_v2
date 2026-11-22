@@ -2,20 +2,8 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.google.gms.google.services)
 }
-
-val dbProperties = Properties().apply {
-    val propertiesFile = rootProject.file("local.properties")
-    if (propertiesFile.isFile) {
-        propertiesFile.inputStream().use { load(it) }
-    }
-}
-
-fun dbProperty(key: String, defaultValue: String = ""): String =
-    dbProperties.getProperty(key)?.takeIf { it.isNotBlank() } ?: defaultValue
-
-fun buildConfigString(value: String): String =
-    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
     namespace = "com.example.iserveko"
@@ -35,12 +23,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        buildConfigField("String", "MSSQL_SERVER", buildConfigString(dbProperty("db.server", "iserveko.mssql.somee.com")))
-        buildConfigField("String", "MSSQL_PORT", buildConfigString(dbProperty("db.port", "1433")))
-        buildConfigField("String", "MSSQL_DATABASE", buildConfigString(dbProperty("db.name", "iserveko")))
-        buildConfigField("String", "MSSQL_USERNAME", buildConfigString(dbProperty("db.user", "XAVRYN_SQLLogin_1")))
-        buildConfigField("String", "MSSQL_PASSWORD", buildConfigString(dbProperty("db.password", "raijin28")))
     }
 
     buildTypes {
@@ -65,11 +47,17 @@ dependencies {
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services.auth)
+    implementation(libs.googleid)
     implementation(libs.material)
     implementation(libs.recyclerview)
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
-    implementation("com.android.volley:volley:1.2.1")
-    implementation("net.sourceforge.jtds:jtds:1.3.1")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)

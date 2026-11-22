@@ -9,14 +9,10 @@
     <string name="dont_have_account">Don\'t have an account? </string>
     <string name="sign_up">Sign up</string>
     <string name="next">Next</string>
-    <string name="personal_details">Personal Details</string>
-    <string name="signup_description">Please enter your correct legal name and password details for verification</string>
     <string name="username_label">EMAIL</string>
     <string name="password_label">PASSWORD</string>
     <string name="back_label">← Back</string>
     <string name="enter">Enter</string>
-    <string name="account_setup_title">Account Setup</string>
-    <string name="account_setup_description">Select your account type to proceed with the registration process.</string>
     <string name="barangay_services">Barangay Services</string>
     <string name="announcement_bulletin">📢  Announcement / Bulletin</string>
     <string name="latest_announcements">Latest barangay announcements</string>
@@ -122,7 +118,6 @@
     <string name="inventory_item_tables">Tables</string>
     <string name="inventory_item_chairs">Chairs</string>
     <string name="inventory_available_count">%1$d available</string>
-    <string name="inventory_unavailable">Equipment availability unavailable. Connect to SQL Server.</string>
     <string name="inventory_stock_plenty">Plenty in stock</string>
     <string name="inventory_stock_low">Low stock</string>
     <string name="inventory_stock_empty">Out of stock</string>
@@ -172,6 +167,11 @@
     <string name="meeting_status_updated">Meeting status updated.</string>
     <string name="meeting_status_saved_offline">Saved on this device. The server update failed.</string>
     <string name="meeting_status_update_error">Could not update status on the server.</string>
+    <string name="filter_reschedule">Reschedule Proposed</string>
+    <string name="filter_cancelled">Cancelled</string>
+    <string name="meeting_reschedule">Reschedule</string>
+    <string name="meeting_accept_proposal">Accept Proposal</string>
+    <string name="meeting_decline_proposal">Decline Proposal</string>
     <string name="filter_all">All</string>
     <string name="filter_pending">Pending</string>
     <string name="filter_approved">Approved</string>
@@ -242,4 +242,60 @@
     <string name="complaints_update_title">Update Complaint / Report</string>
     <string name="complaints_desc_label">Description:</string>
     <string name="complaints_update_status_label">Update Status:</string>
+
+    <!-- Emergency Feature Strings -->
+    <string name="emergency_manage_title">Emergency Directory</string>
+    <string name="emergency_manage_card_title">Emergency Numbers</string>
+    <string name="emergency_manage_card_desc">Manage agency contacts &amp; hotlines</string>
+    <string name="emergency_official_only">Access restricted to Barangay Officials.</string>
+    <string name="emergency_add_contact">+ Add Agency</string>
+    <string name="emergency_filter_all">All (%1$d)</string>
+    <string name="emergency_filter_active">Active (%1$d)</string>
+    <string name="emergency_filter_inactive">Inactive (%1$d)</string>
+    <string name="emergency_tab_all">All</string>
+    <string name="emergency_tab_active">Active</string>
+    <string name="emergency_tab_inactive">Inactive</string>
+    <string name="emergency_status_active">ACTIVE</string>
+    <string name="emergency_status_inactive">INACTIVE</string>
+    <string name="emergency_order_prefix">Order: %1$d</string>
+    <string name="emergency_add_number">+ Add Number</string>
+    <string name="emergency_edit_action">Edit</string>
+    <string name="emergency_deactivate_action">Deactivate</string>
+    <string name="emergency_activate_action">Activate</string>
+    <string name="emergency_dialog_add_title">Add Emergency Agency</string>
+    <string name="emergency_dialog_edit_title">Edit Emergency Agency</string>
+    <string name="emergency_agency_name_label">Agency / Organization Name *</string>
+    <string name="emergency_category_label">Category *</string>
+    <string name="emergency_sort_order_label">Sort Order (lower = higher priority)</string>
+    <string name="emergency_phone_label">Phone Number</string>
+    <string name="emergency_phone_type_label">Label (e.g. Hotline, Mobile, Landline)</string>
+    <string name="emergency_is_active_label">Active (visible to residents)</string>
+    <string name="emergency_save_button">Save</string>
+    <string name="emergency_cancel_button">Cancel</string>
+    <string name="emergency_delete_button">Delete</string>
+    <string name="emergency_dialog_add_number_title">Add Number</string>
+    <string name="emergency_dialog_edit_number_title">Edit Phone Number</string>
+    <string name="emergency_deactivate_confirm_title">Deactivate Agency</string>
+    <string name="emergency_deactivate_confirm_message">Are you sure you want to deactivate \"%1$s\"? Residents will no longer see this contact.</string>
+    <string name="emergency_delete_number_confirm_title">Delete Number</string>
+    <string name="emergency_delete_number_confirm_message">Delete %1$s from %2$s?</string>
+    <string name="emergency_no_contacts">No emergency contacts found.</string>
+    <string name="emergency_no_numbers">No direct numbers listed yet.</string>
+    <string name="emergency_call_action">Call</string>
+    <string name="emergency_validation_agency">Please enter an agency name.</string>
+    <string name="emergency_validation_category">Please enter or select a category.</string>
+    <string name="emergency_validation_phone">Please enter a phone number.</string>
+    <string name="emergency_saved_success">Saved successfully.</string>
+    <string name="emergency_save_error">Failed to save. Check database connection.</string>
+    <string name="emergency_status_updated">Status updated.</string>
+    <string name="emergency_status_error">Failed to update status.</string>
+    <string name="emergency_number_deleted">Number deleted.</string>
+    <string name="emergency_number_delete_error">Failed to delete number.</string>
+
+    <!-- Theme Strings -->
+    <string name="theme_option_title">Theme</string>
+    <string name="theme_choose_title">Choose Theme</string>
+    <string name="theme_system_default">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
 </resources>

@@ -20,7 +20,7 @@
         android:layout_marginTop="16dp"
         android:text="@string/iserveko"
         android:textAppearance="@style/TextAppearance.Material3.HeadlineLarge"
-        android:textColor="#FF000000"
+        android:textColor="?attr/colorOnSurface"
         android:textStyle="bold" />
 
     <TextView
@@ -29,12 +29,12 @@
         android:layout_marginTop="8dp"
         android:text="@string/securing_serving"
         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-        android:textColor="#FF000000" />
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <ProgressBar
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="32dp"
-        android:indeterminateTint="#F44336" />
+        android:indeterminateTint="?attr/colorPrimary" />
 
 </LinearLayout>

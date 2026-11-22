@@ -2,20 +2,20 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -24,30 +24,31 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.chip.ChipGroup;
+import com.google.firebase.Timestamp;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 public class BorrowOfficialActivity extends AppCompatActivity {
 
+    private static final String TAG = "BorrowOfficial";
+    private FirebaseFirestore db;
     private RecyclerView recyclerView;
     private BorrowAdapter adapter;
-    private LinearLayout layoutInventoryCards;
-    private View tablesInventoryCard;
-    private View chairsInventoryCard;
     private ChipGroup chipGroupStatus;
 
-    private int availableTables = -1;
-    private int availableChairs = -1;
     private String currentSelectedStatus = "All";
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+
+    private ListenerRegistration inventoryListener;
+    private ListenerRegistration requestsListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,14 +62,21 @@ public class BorrowOfficialActivity extends AppCompatActivity {
             return insets;
         });
 
-        layoutInventoryCards = findViewById(R.id.layoutInventoryCards);
-        tablesInventoryCard = createInventoryCard("Table", R.string.inventory_item_tables);
-        chairsInventoryCard = createInventoryCard("Chair", R.string.inventory_item_chairs);
+        if (!SessionManager.isOfficial(this, false)) {
+            Toast.makeText(this, "Access restricted to Barangay Officials only.", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+
+        db = FirebaseFirestore.getInstance();
+
         chipGroupStatus = findViewById(R.id.chipGroupStatus);
         recyclerView = findViewById(R.id.recyclerViewBorrowRequests);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+
+        setupManageStockSection();
 
         chipGroupStatus.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (checkedIds.contains(R.id.chipPending)) {
@@ -118,284 +126,282 @@ public class BorrowOfficialActivity extends AppCompatActivity {
             }
             return false;
         });
+    }
 
-        loadInventoryAndRequests();
+    private void setupManageStockSection() {
+        LinearLayout layoutCards = findViewById(R.id.layoutInventoryCards);
+        if (layoutCards == null) return;
+        layoutCards.removeAllViews();
+
+        View stockView = LayoutInflater.from(this).inflate(R.layout.item_borrow_inventory, layoutCards, false);
+        layoutCards.addView(stockView);
+
+        TextView txtName = stockView.findViewById(R.id.txtInventoryItemName);
+        TextView txtAvail = stockView.findViewById(R.id.txtInventoryAvailable);
+        txtName.setText("Manage Inventory Stock (Tables & Chairs)");
+        txtAvail.setText("Loading stock...");
+
+        Button btnAddStock = stockView.findViewById(R.id.btnAddInventoryStock);
+        btnAddStock.setText("Modify Stock");
+        btnAddStock.setOnClickListener(v -> showManageStockDialog());
+    }
+
+    private void showManageStockDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad / 2, pad, pad / 2);
+
+        TextView labelItem = new TextView(this);
+        labelItem.setText("Select Item:");
+        layout.addView(labelItem);
+
+        Spinner spinnerItem = new Spinner(this);
+        ArrayAdapter<String> itemAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"tables", "chairs"});
+        spinnerItem.setAdapter(itemAdapter);
+        layout.addView(spinnerItem);
+
+        TextView labelAction = new TextView(this);
+        labelAction.setText("Action:");
+        labelAction.setPadding(0, 16, 0, 0);
+        layout.addView(labelAction);
+
+        Spinner spinnerAction = new Spinner(this);
+        ArrayAdapter<String> actionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Add", "Subtract"});
+        spinnerAction.setAdapter(actionAdapter);
+        layout.addView(spinnerAction);
+
+        TextView labelAmount = new TextView(this);
+        labelAmount.setText("Amount:");
+        labelAmount.setPadding(0, 16, 0, 0);
+        layout.addView(labelAmount);
+
+        EditText inputAmount = new EditText(this);
+        inputAmount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        inputAmount.setText("10");
+        layout.addView(inputAmount);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Manage Stock (Official)")
+                .setView(layout)
+                .setPositiveButton("Confirm", (dialog, which) -> {
+                    String item = spinnerItem.getSelectedItem().toString();
+                    boolean isAdd = "Add".equals(spinnerAction.getSelectedItem().toString());
+                    String amtStr = inputAmount.getText().toString().trim();
+                    long amount = 0;
+                    try {
+                        amount = Long.parseLong(amtStr);
+                    } catch (NumberFormatException ignored) {}
+
+                    if (amount <= 0) {
+                        Toast.makeText(this, "Enter a valid amount", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    modifyStock(item, isAdd ? amount : -amount);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void modifyStock(String field, long delta) {
+        db.collection("borrow_stock").limit(1).get().addOnSuccessListener(snap -> {
+            DocumentReference stockRef;
+            if (!snap.isEmpty()) {
+                stockRef = snap.getDocuments().get(0).getReference();
+            } else {
+                stockRef = db.collection("borrow_stock").document("main");
+            }
+
+            db.runTransaction(transaction -> {
+                DocumentSnapshot stockSnap = transaction.get(stockRef);
+                String tKey = "tables";
+                String cKey = "chairs";
+                if (stockSnap.exists()) {
+                    if (stockSnap.contains("Table")) tKey = "Table";
+                    else if (stockSnap.contains("TABLES")) tKey = "TABLES";
+                    if (stockSnap.contains("Chairs")) cKey = "Chairs";
+                    else if (stockSnap.contains("CHAIRS")) cKey = "CHAIRS";
+                }
+
+                String targetKey = field.equalsIgnoreCase("tables") ? tKey : cKey;
+                Long curVal = stockSnap.exists() ? stockSnap.getLong(targetKey) : null;
+                if (curVal == null) {
+                    if (targetKey.equals("tables")) curVal = stockSnap.exists() ? stockSnap.getLong("Table") : 20;
+                    else curVal = stockSnap.exists() ? stockSnap.getLong("Chairs") : 100;
+                }
+                long current = curVal != null ? curVal : (targetKey.toLowerCase().contains("table") ? 20 : 100);
+                long next = current + delta;
+                if (next < 0) {
+                    throw new FirebaseFirestoreException("Stock cannot go below 0", FirebaseFirestoreException.Code.ABORTED);
+                }
+
+                Map<String, Object> updateMap = new HashMap<>();
+                updateMap.put(targetKey, next);
+                transaction.set(stockRef, updateMap, com.google.firebase.firestore.SetOptions.merge());
+                return null;
+            }).addOnSuccessListener(aVoid -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, "Stock updated successfully", Toast.LENGTH_SHORT).show();
+            }).addOnFailureListener(e -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, "Failed to update stock: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            });
+        }).addOnFailureListener(e -> Toast.makeText(this, "Stock document not found.", Toast.LENGTH_SHORT).show());
     }
 
     @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        ioExecutor.shutdown();
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListeners();
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        loadInventoryAndRequests();
-    }
-
-    private View createInventoryCard(String itemName, int itemLabelResource) {
-        View card = LayoutInflater.from(this).inflate(R.layout.item_borrow_inventory, layoutInventoryCards, false);
-        layoutInventoryCards.addView(card);
-        ((TextView) card.findViewById(R.id.txtInventoryItemName)).setText(itemLabelResource);
-
-        EditText quantityInput = card.findViewById(R.id.inputStockQuantity);
-        quantityInput.setText(R.string.inventory_initial_quantity);
-        card.findViewById(R.id.btnDecreaseStock).setOnClickListener(v -> adjustQuantity(quantityInput, -1));
-        card.findViewById(R.id.btnIncreaseStock).setOnClickListener(v -> adjustQuantity(quantityInput, 1));
-        card.findViewById(R.id.btnAddInventoryStock).setOnClickListener(v -> submitStockAddition(itemName, quantityInput));
-        return card;
-    }
-
-    private void adjustQuantity(EditText input, int delta) {
-        int current = 1;
-        try {
-            String value = input.getText() == null ? "" : input.getText().toString().trim();
-            if (!value.isEmpty()) current = Integer.parseInt(value);
-        } catch (NumberFormatException ignored) { }
-        long next = Math.max(1L, (long) current + delta);
-        input.setText(String.valueOf(next));
-    }
-
-    private void submitStockAddition(String itemName, EditText input) {
-        String value = input.getText() == null ? "" : input.getText().toString().trim();
-        final int quantity;
-        try {
-            quantity = Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            input.setError(getString(R.string.inventory_enter_positive_quantity));
-            return;
+    protected void onStop() {
+        super.onStop();
+        if (inventoryListener != null) {
+            inventoryListener.remove();
+            inventoryListener = null;
         }
-        if (quantity <= 0) {
-            input.setError(getString(R.string.inventory_enter_positive_quantity));
-            return;
+        if (requestsListener != null) {
+            requestsListener.remove();
+            requestsListener = null;
         }
-        input.setError(null);
-        addStockToMSSQL(itemName, quantity);
     }
 
-    private void updateInventoryDisplay() {
-        updateInventoryCard(tablesInventoryCard, availableTables, 5);
-        updateInventoryCard(chairsInventoryCard, availableChairs, 20);
-    }
+    private void startRealtimeListeners() {
+        if (isFinishing() || isDestroyed()) return;
+        if (inventoryListener != null) inventoryListener.remove();
+        if (requestsListener != null) requestsListener.remove();
 
-    private void updateInventoryCard(View card, int available, int lowThreshold) {
-        TextView availableText = card.findViewById(R.id.txtInventoryAvailable);
-        TextView indicator = card.findViewById(R.id.txtStockIndicator);
-        if (available < 0) {
-            availableText.setText(R.string.inventory_unavailable);
-            indicator.setVisibility(View.GONE);
-            return;
-        }
-        availableText.setText(getString(R.string.inventory_available_count, available));
-        indicator.setVisibility(View.VISIBLE);
+        inventoryListener = db.collection("borrow_stock").limit(1)
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null || snapshot == null || snapshot.isEmpty()) {
+                        Log.e(TAG, "Stock listener error", error);
+                        return;
+                    }
+                    DocumentSnapshot doc = snapshot.getDocuments().get(0);
+                    Long tObj = doc.getLong("tables");
+                    if (tObj == null) tObj = doc.getLong("Tables");
+                    if (tObj == null) tObj = doc.getLong("Table");
+                    if (tObj == null) tObj = doc.getLong("table");
 
-        int background;
-        int foreground;
-        int label;
-        if (available <= 0) {
-            background = R.color.stock_empty_bg;
-            foreground = R.color.stock_empty_fg;
-            label = R.string.inventory_stock_empty;
-        } else if (available <= lowThreshold) {
-            background = R.color.stock_low_bg;
-            foreground = R.color.stock_low_fg;
-            label = R.string.inventory_stock_low;
-        } else {
-            background = R.color.stock_plenty_bg;
-            foreground = R.color.stock_plenty_fg;
-            label = R.string.inventory_stock_plenty;
-        }
-        indicator.setText(label);
-        indicator.setTextColor(ContextCompat.getColor(this, foreground));
-        indicator.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, background)));
-    }
+                    Long cObj = doc.getLong("chairs");
+                    if (cObj == null) cObj = doc.getLong("Chairs");
+                    if (cObj == null) cObj = doc.getLong("Chair");
+                    if (cObj == null) cObj = doc.getLong("chair");
 
-    private void loadInventoryAndRequests() {
-        String stockQuery = "SELECT item_name, total_quantity, available_quantity FROM borrow_inventory";
-        connect_sql.executeQueryAsync(stockQuery, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                int[] remote = {-1, -1, -1, -1}; // total/available tables, then chairs
-                try {
-                    while (rs != null && rs.next()) {
-                        String item = rs.getString("item_name");
-                        if ("Table".equalsIgnoreCase(item)) {
-                            remote[0] = rs.getInt("total_quantity");
-                            remote[1] = rs.getInt("available_quantity");
-                        } else if ("Chair".equalsIgnoreCase(item)) {
-                            remote[2] = rs.getInt("total_quantity");
-                            remote[3] = rs.getInt("available_quantity");
+                    long tables = tObj != null ? tObj : 20;
+                    long chairs = cObj != null ? cObj : 100;
+
+                    LinearLayout layoutCards = findViewById(R.id.layoutInventoryCards);
+                    if (layoutCards != null && layoutCards.getChildCount() > 0) {
+                        View stockView = layoutCards.getChildAt(0);
+                        TextView txtAvail = stockView.findViewById(R.id.txtInventoryAvailable);
+                        if (txtAvail != null) {
+                            txtAvail.setText("Tables: " + tables + " | Chairs: " + chairs);
                         }
                     }
-                } catch (SQLException e) {
-                    Log.e("MSSQL_STOCK_ERR", e.getMessage(), e);
-                }
-                loadInventorySnapshot(remote);
-            }
+                });
 
-            @Override
-            public void onError(Exception e) {
-                loadInventorySnapshot(new int[]{-1, -1, -1, -1});
-            }
-        });
-    }
-
-    private void loadInventorySnapshot(int[] remote) {
-        availableTables = remote[1];
-        availableChairs = remote[3];
-        updateInventoryDisplay();
-        loadRequestsList();
-    }
-
-    private void loadRequestsList() {
-        String reqQuery = "SELECT * FROM borrow_requests ORDER BY id DESC";
-        connect_sql.executeQueryAsync(reqQuery, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    List<BorrowRequest> list = new ArrayList<>();
-                    while (rs != null && rs.next()) {
-                        int id = rs.getInt("id");
-                        String email = rs.getString("resident_email");
-                        String name = rs.getString("resident_name");
-                        int tables = rs.getInt("tables_requested");
-                        int chairs = rs.getInt("chairs_requested");
-                        String borrowDate = rs.getString("borrow_date");
-                        String purpose = rs.getString("purpose");
-                        String status = rs.getString("status");
-                        String reqDate = rs.getString("request_date");
-                        String remarks = rs.getString("remarks");
-
-                        list.add(new BorrowRequest(id, email, name, tables, chairs, borrowDate, purpose, status, reqDate, remarks));
+        requestsListener = db.collection("borrow_requests")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e(TAG, "Requests listener error", error);
+                        Toast.makeText(this, "Could not load requests.", Toast.LENGTH_SHORT).show();
+                        return;
                     }
+                    List<BorrowRequest> list = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (QueryDocumentSnapshot doc : snapshot) {
+                            BorrowRequest req = doc.toObject(BorrowRequest.class);
+                            req.setDocumentId(doc.getId());
+                            list.add(req);
+                        }
+                    }
+                    list.sort((a, b) -> {
+                        Object dtA = a.getRequestDateObject();
+                        Object dtB = b.getRequestDateObject();
+                        if (dtA instanceof Timestamp && dtB instanceof Timestamp) {
+                            return ((Timestamp) dtB).compareTo((Timestamp) dtA);
+                        }
+                        return 0;
+                    });
                     bindAdapter(list);
-                } catch (SQLException e) {
-                    Log.e("MSSQL_REQ_ERR", "Could not read borrowing requests.", e);
-                    bindAdapter(new ArrayList<>());
-                    Toast.makeText(BorrowOfficialActivity.this,
-                            "Could not load borrowing requests from SQL Server.", Toast.LENGTH_LONG).show();
-                }
-            }
-
-            @Override
-            public void onError(Exception e) {
-                bindAdapter(new ArrayList<>());
-                Toast.makeText(BorrowOfficialActivity.this,
-                        "Connect to SQL Server to review borrowing requests.", Toast.LENGTH_LONG).show();
-            }
-        });
+                });
     }
 
     private void bindAdapter(List<BorrowRequest> list) {
         adapter = new BorrowAdapter(list, true, new BorrowAdapter.OnBorrowActionListener() {
-            @Override
-            public void onApprove(BorrowRequest request) {
-                handleApproveRequest(request);
-            }
-
-            @Override
-            public void onDecline(BorrowRequest request) {
-                handleDeclineRequest(request);
-            }
-
-            @Override
-            public void onMarkReturned(BorrowRequest request) {
-                handleMarkReturnedRequest(request);
-            }
-
-            @Override
-            public void onCancel(BorrowRequest request) {}
-
-            @Override
-            public void onReturnEquipment(BorrowRequest request) {
-                handleMarkReturnedRequest(request);
-            }
+            @Override public void onApprove(BorrowRequest request) { handleApproveRequest(request); }
+            @Override public void onDecline(BorrowRequest request) { handleDeclineRequest(request); }
+            @Override public void onMarkReturned(BorrowRequest request) { handleMarkReturnedRequest(request); }
+            @Override public void onCancel(BorrowRequest request) {}
+            @Override public void onReturnEquipment(BorrowRequest request) { handleMarkReturnedRequest(request); }
         });
         recyclerView.setAdapter(adapter);
         adapter.filterByStatus(currentSelectedStatus);
     }
 
     private void handleApproveRequest(BorrowRequest request) {
-        if (request.getTablesRequested() < 0 || request.getChairsRequested() < 0) {
-            Toast.makeText(this, R.string.borrow_stock_unavailable, Toast.LENGTH_LONG).show();
-            return;
-        }
-
+        if (request.getDocumentId() == null) return;
         new AlertDialog.Builder(this)
                 .setTitle("Approve Request")
                 .setMessage("Approve borrowing request for " + request.getResidentName() + " ("
                         + request.getTablesRequested() + " tables, " + request.getChairsRequested() + " chairs)?")
-                .setPositiveButton("Approve", (dialog, which) -> approveRequestOnMSSQL(request))
+                .setPositiveButton("Approve", (dialog, which) -> approveRequest(request))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void approveRequestOnMSSQL(BorrowRequest request) {
-        ioExecutor.execute(() -> {
-            boolean connected = false;
-            boolean approved = false;
-            try {
-                Connection connection = connect_sql.getConnection();
-                if (connection != null) {
-                    connected = true;
-                    boolean previousAutoCommit = connection.getAutoCommit();
-                    connection.setAutoCommit(false);
-                    try {
-                        boolean stockAvailable = decreaseCloudStock(connection, "Table", request.getTablesRequested())
-                                && decreaseCloudStock(connection, "Chair", request.getChairsRequested());
-                        int requestRows = 0;
-                        if (stockAvailable) {
-                            try (PreparedStatement update = connection.prepareStatement(
-                                    "UPDATE borrow_requests SET status = 'Approved', remarks = ? WHERE id = ? AND status = 'Pending'")) {
-                                update.setString(1, "Approved by Official");
-                                update.setInt(2, request.getId());
-                                requestRows = update.executeUpdate();
-                            }
-                        }
-                        approved = stockAvailable && requestRows == 1;
-                        if (approved) connection.commit();
-                        else connection.rollback();
-                    } catch (Exception e) {
-                        connection.rollback();
-                        throw e;
-                    } finally {
-                        connection.setAutoCommit(previousAutoCommit);
-                        connection.close();
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_APPROVE_ERR", String.valueOf(e.getMessage()), e);
+    private void approveRequest(BorrowRequest request) {
+        db.collection("borrow_stock").limit(1).get().addOnSuccessListener(snap -> {
+            if (snap.isEmpty()) {
+                Toast.makeText(this, "Stock document not found.", Toast.LENGTH_SHORT).show();
+                return;
             }
+            DocumentReference stockRef = snap.getDocuments().get(0).getReference();
 
-            final boolean success = approved;
-            final boolean serverWasAvailable = connected;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (success) {
-                    Toast.makeText(this, R.string.borrow_approval_success, Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, serverWasAvailable
-                            ? R.string.borrow_stock_unavailable : R.string.borrow_action_failed,
-                            Toast.LENGTH_LONG).show();
+            db.runTransaction(transaction -> {
+                DocumentSnapshot stockSnap = transaction.get(stockRef);
+                String tKey = "tables";
+                String cKey = "chairs";
+                if (stockSnap.exists()) {
+                    if (stockSnap.contains("Table")) tKey = "Table";
+                    if (stockSnap.contains("Chairs")) cKey = "Chairs";
                 }
-                loadInventoryAndRequests();
-            });
-        });
-    }
 
-    private boolean decreaseCloudStock(Connection connection, String itemName, int quantity) throws SQLException {
-        if (quantity == 0) return true;
-        try (PreparedStatement update = connection.prepareStatement(
-                "UPDATE borrow_inventory SET available_quantity = available_quantity - ? WHERE item_name = ? AND available_quantity >= ?")) {
-            update.setInt(1, quantity);
-            update.setString(2, itemName);
-            update.setInt(3, quantity);
-            return update.executeUpdate() == 1;
-        }
+                Long tObj = stockSnap.exists() ? stockSnap.getLong(tKey) : null;
+                Long cObj = stockSnap.exists() ? stockSnap.getLong(cKey) : null;
+                long tables = tObj != null ? tObj : 20;
+                long chairs = cObj != null ? cObj : 100;
+
+                long reqTables = request.getTablesRequested();
+                long reqChairs = request.getChairsRequested();
+
+                if (tables < reqTables || chairs < reqChairs) {
+                    throw new FirebaseFirestoreException("Not enough stock", FirebaseFirestoreException.Code.ABORTED);
+                }
+
+                Map<String, Object> updateMap = new HashMap<>();
+                updateMap.put(tKey, tables - reqTables);
+                updateMap.put(cKey, chairs - reqChairs);
+                transaction.set(stockRef, updateMap, com.google.firebase.firestore.SetOptions.merge());
+                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()), "status", "Approved", "remarks", "Approved by Official");
+                return null;
+            }).addOnSuccessListener(aVoid -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, "Request approved", Toast.LENGTH_SHORT).show();
+            }).addOnFailureListener(e -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, "Not enough stock", Toast.LENGTH_SHORT).show();
+            });
+        }).addOnFailureListener(e -> Toast.makeText(this, "Stock document not found.", Toast.LENGTH_SHORT).show());
     }
 
     private void handleDeclineRequest(BorrowRequest request) {
+        if (request.getDocumentId() == null) return;
         final EditText inputRemarks = new EditText(this);
         inputRemarks.setHint("Enter reason for declining (optional)");
 
@@ -406,130 +412,74 @@ public class BorrowOfficialActivity extends AppCompatActivity {
                 .setPositiveButton("Decline", (dialog, which) -> {
                     String remarks = inputRemarks.getText().toString().trim();
                     if (remarks.isEmpty()) remarks = "Declined by Official";
-
-                    declineRequestOnMSSQL(request, remarks);
+                    declineRequest(request, remarks);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void declineRequestOnMSSQL(BorrowRequest request, String remarks) {
-        ioExecutor.execute(() -> {
-            boolean updated = false;
-            try (Connection connection = connect_sql.getConnection()) {
-                if (connection != null) {
-                    try (PreparedStatement update = connection.prepareStatement(
-                            "UPDATE borrow_requests SET status = 'Declined', remarks = ? WHERE id = ? AND status = 'Pending'")) {
-                        update.setString(1, remarks);
-                        update.setInt(2, request.getId());
-                        updated = update.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_DECLINE_ERR", String.valueOf(e.getMessage()), e);
-            }
-
-            final boolean success = updated;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                String message = getString(success
-                        ? R.string.borrow_decline_success : R.string.borrow_action_failed);
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-                loadInventoryAndRequests();
-            });
-        });
+    private void declineRequest(BorrowRequest request, String remarks) {
+        db.collection("borrow_requests").document(request.getDocumentId())
+                .update("status", "Declined", "remarks", remarks)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Request declined", Toast.LENGTH_SHORT).show();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Failed to decline request", Toast.LENGTH_SHORT).show();
+                });
     }
 
     private void handleMarkReturnedRequest(BorrowRequest request) {
+        if (request.getDocumentId() == null) return;
         new AlertDialog.Builder(this)
                 .setTitle("Mark as Returned")
                 .setMessage("Confirm that " + request.getResidentName() + " has returned "
                         + request.getTablesRequested() + " table(s) and " + request.getChairsRequested() + " chair(s)?")
-                .setPositiveButton("Confirm Return", (dialog, which) -> {
-                    markReturnedOnMSSQL(request);
-                })
+                .setPositiveButton("Confirm Return", (dialog, which) -> markReturned(request))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void markReturnedOnMSSQL(BorrowRequest request) {
-        ioExecutor.execute(() -> {
-            boolean returned = false;
-            try (Connection connection = connect_sql.getConnection()) {
-                if (connection != null) {
-                    boolean previousAutoCommit = connection.getAutoCommit();
-                    connection.setAutoCommit(false);
-                    try {
-                        int statusRows;
-                        try (PreparedStatement update = connection.prepareStatement(
-                                "UPDATE borrow_requests SET status = 'Returned', remarks = ? WHERE id = ? AND status = 'Approved'")) {
-                            update.setString(1, "Items Returned");
-                            update.setInt(2, request.getId());
-                            statusRows = update.executeUpdate();
-                        }
-                        boolean inventoryUpdated = statusRows == 1
-                                && increaseCloudStock(connection, "Table", request.getTablesRequested())
-                                && increaseCloudStock(connection, "Chair", request.getChairsRequested());
-                        returned = statusRows == 1 && inventoryUpdated;
-                        if (returned) connection.commit();
-                        else connection.rollback();
-                    } catch (Exception e) {
-                        connection.rollback();
-                        throw e;
-                    } finally {
-                        connection.setAutoCommit(previousAutoCommit);
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_RETURN_ERR", String.valueOf(e.getMessage()), e);
+    private void markReturned(BorrowRequest request) {
+        db.collection("borrow_stock").limit(1).get().addOnSuccessListener(snap -> {
+            if (snap.isEmpty()) {
+                Toast.makeText(this, "Stock document not found.", Toast.LENGTH_SHORT).show();
+                return;
             }
+            DocumentReference stockRef = snap.getDocuments().get(0).getReference();
 
-            final boolean success = returned;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(this, getString(success
-                        ? R.string.borrow_return_success : R.string.borrow_action_failed), Toast.LENGTH_SHORT).show();
-                loadInventoryAndRequests();
-            });
-        });
-    }
-
-    private boolean increaseCloudStock(Connection connection, String itemName, int quantity) throws SQLException {
-        if (quantity == 0) return true;
-        try (PreparedStatement update = connection.prepareStatement(
-                "UPDATE borrow_inventory SET available_quantity = available_quantity + ? WHERE item_name = ? AND available_quantity + ? <= total_quantity")) {
-            update.setInt(1, quantity);
-            update.setString(2, itemName);
-            update.setInt(3, quantity);
-            return update.executeUpdate() == 1;
-        }
-    }
-
-    private void addStockToMSSQL(String itemName, int quantity) {
-        ioExecutor.execute(() -> {
-            boolean updated = false;
-            try (Connection connection = connect_sql.getConnection()) {
-                if (connection != null) {
-                    try (PreparedStatement update = connection.prepareStatement(
-                            "UPDATE borrow_inventory SET available_quantity = available_quantity + ?, total_quantity = total_quantity + ? WHERE item_name = ?")) {
-                        update.setInt(1, quantity);
-                        update.setInt(2, quantity);
-                        update.setString(3, itemName);
-                        updated = update.executeUpdate() == 1;
-                    }
+            db.runTransaction(transaction -> {
+                DocumentSnapshot stockSnap = transaction.get(stockRef);
+                String tKey = "tables";
+                String cKey = "chairs";
+                if (stockSnap.exists()) {
+                    if (stockSnap.contains("Table")) tKey = "Table";
+                    if (stockSnap.contains("Chairs")) cKey = "Chairs";
                 }
-            } catch (Exception e) {
-                Log.e("MSSQL_ADD_STOCK_ERR", String.valueOf(e.getMessage()), e);
-            }
 
-            final boolean success = updated;
-            mainHandler.post(() -> {
+                Long tObj = stockSnap.exists() ? stockSnap.getLong(tKey) : null;
+                Long cObj = stockSnap.exists() ? stockSnap.getLong(cKey) : null;
+                long tables = tObj != null ? tObj : 20;
+                long chairs = cObj != null ? cObj : 100;
+
+                long reqTables = request.getTablesRequested();
+                long reqChairs = request.getChairsRequested();
+
+                Map<String, Object> updateMap = new HashMap<>();
+                updateMap.put(tKey, tables + reqTables);
+                updateMap.put(cKey, chairs + reqChairs);
+                transaction.set(stockRef, updateMap, com.google.firebase.firestore.SetOptions.merge());
+                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()), "status", "Returned", "remarks", "Items Returned");
+                return null;
+            }).addOnSuccessListener(aVoid -> {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(this, success
-                        ? R.string.inventory_stock_update_success
-                        : R.string.inventory_stock_update_error, Toast.LENGTH_SHORT).show();
-                if (success) loadInventoryAndRequests();
+                Toast.makeText(this, "Marked as Returned", Toast.LENGTH_SHORT).show();
+            }).addOnFailureListener(e -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, "Failed to process return", Toast.LENGTH_SHORT).show();
             });
-        });
+        }).addOnFailureListener(e -> Toast.makeText(this, "Stock document not found.", Toast.LENGTH_SHORT).show());
     }
 }

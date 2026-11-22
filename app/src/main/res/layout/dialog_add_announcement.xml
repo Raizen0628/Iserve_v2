@@ -26,7 +26,7 @@
             android:clickable="true"
             android:focusable="true"
             android:foreground="?attr/selectableItemBackgroundBorderless"
-            app:cardBackgroundColor="@color/white"
+            app:cardBackgroundColor="?attr/colorSurface"
             app:cardCornerRadius="24dp"
             app:cardElevation="4dp"
             app:strokeWidth="0dp">
@@ -38,7 +38,7 @@
                 android:layout_gravity="center"
                 android:contentDescription="Close"
                 android:src="@android:drawable/ic_menu_close_clear_cancel"
-                app:tint="#F44336" />
+                app:tint="?attr/colorPrimary" />
         </com.google.android.material.card.MaterialCardView>
 
         <LinearLayout
@@ -58,7 +58,7 @@
                 android:text="Create Announcement"
                 android:textAlignment="viewStart"
                 android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                android:textColor="@color/onSurface"
+                android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />
 
             <TextView
@@ -68,13 +68,13 @@
                 android:text="Share news and updates with residents"
                 android:textAlignment="viewStart"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="@color/onSurfaceVariant" />
+                android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="48dp"
             android:layout_height="48dp"
-            app:cardBackgroundColor="#FFEBEE"
+            app:cardBackgroundColor="@color/dash_red_light"
             app:cardCornerRadius="24dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -114,7 +114,7 @@
                 android:layout_marginBottom="6dp"
                 android:text="Title"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="@color/onSurface" />
+                android:textColor="?attr/colorOnSurface" />
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -122,15 +122,15 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="20dp"
                 android:hint="Announcement Title"
-                app:boxBackgroundColor="@color/white"
+                app:boxBackgroundColor="?attr/colorSurface"
                 app:boxCornerRadiusBottomEnd="16dp"
                 app:boxCornerRadiusBottomStart="16dp"
                 app:boxCornerRadiusTopEnd="16dp"
                 app:boxCornerRadiusTopStart="16dp"
-                app:boxStrokeColor="#F44336"
+                app:boxStrokeColor="?attr/colorPrimary"
                 app:counterEnabled="true"
                 app:counterMaxLength="80"
-                app:hintTextColor="#F44336">
+                app:hintTextColor="?attr/colorPrimary">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputAnnTitle"
@@ -139,7 +139,7 @@
                     android:inputType="textCapSentences"
                     android:maxLength="80"
                     android:maxLines="2"
-                    android:textColor="#FF000000" />
+                    android:textColor="?attr/colorOnSurface" />
             </com.google.android.material.textfield.TextInputLayout>
 
             <!-- Description -->
@@ -150,7 +150,7 @@
                 android:layout_marginBottom="6dp"
                 android:text="Details"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="@color/onSurface" />
+                android:textColor="?attr/colorOnSurface" />
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -158,15 +158,15 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="20dp"
                 android:hint="Announcement Details / Description"
-                app:boxBackgroundColor="@color/white"
+                app:boxBackgroundColor="?attr/colorSurface"
                 app:boxCornerRadiusBottomEnd="16dp"
                 app:boxCornerRadiusBottomStart="16dp"
                 app:boxCornerRadiusTopEnd="16dp"
                 app:boxCornerRadiusTopStart="16dp"
-                app:boxStrokeColor="#F44336"
+                app:boxStrokeColor="?attr/colorPrimary"
                 app:counterEnabled="true"
                 app:counterMaxLength="500"
-                app:hintTextColor="#F44336">
+                app:hintTextColor="?attr/colorPrimary">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputAnnDesc"
@@ -176,7 +176,7 @@
                     android:inputType="textMultiLine|textCapSentences"
                     android:maxLength="500"
                     android:minLines="6"
-                    android:textColor="#FF000000" />
+                    android:textColor="?attr/colorOnSurface" />
             </com.google.android.material.textfield.TextInputLayout>
 
             <TextView
@@ -186,7 +186,7 @@
                 android:layout_marginTop="4dp"
                 android:text="@string/calendar_event_date_label"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="@color/onSurface" />
+                android:textColor="?attr/colorOnSurface" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -206,7 +206,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:text="@string/calendar_event_date_optional"
-                    android:textColor="@color/onSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <TextView
@@ -215,7 +215,7 @@
                 android:layout_marginStart="4dp"
                 android:text="@string/calendar_event_time_label"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="@color/onSurface" />
+                android:textColor="?attr/colorOnSurface" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -235,14 +235,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:text="@string/calendar_event_time_optional"
-                    android:textColor="@color/onSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <!-- Pin option -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="@color/white"
+                app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="3dp"
                 app:strokeWidth="0dp">
@@ -257,7 +257,7 @@
                     <com.google.android.material.card.MaterialCardView
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        app:cardBackgroundColor="#FFEBEE"
+                        app:cardBackgroundColor="@color/dash_red_light"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
@@ -283,21 +283,21 @@
                             android:layout_height="wrap_content"
                             android:text="Pin to top"
                             android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                            android:textColor="@color/onSurface" />
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Keep this announcement at the top of the list"
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                            android:textColor="@color/onSurfaceVariant" />
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <CheckBox
                         android:id="@+id/chkPinned"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:buttonTint="#F44336"
+                        android:buttonTint="?attr/colorPrimary"
                         android:minWidth="48dp"
                         android:minHeight="48dp" />
                 </LinearLayout>
@@ -309,7 +309,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/white"
+        android:background="?attr/colorSurface"
         android:elevation="12dp"
         android:orientation="horizontal"
         android:padding="16dp">
@@ -322,9 +322,9 @@
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:text="Cancel"
-            android:textColor="#F44336"
+            android:textColor="?attr/colorPrimary"
             app:cornerRadius="26dp"
-            app:strokeColor="#F44336" />
+            app:strokeColor="?attr/colorPrimary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPost"
@@ -332,9 +332,9 @@
             android:layout_height="52dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:backgroundTint="#F44336"
+            android:backgroundTint="?attr/colorPrimary"
             android:text="Post"
-            android:textColor="@color/white"
+            android:textColor="?attr/colorOnPrimary"
             app:cornerRadius="26dp" />
     </LinearLayout>
 

@@ -1,10 +1,9 @@
 package com.example.iserveko;
 
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.Spinner;
@@ -21,38 +20,72 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.Query;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 /**
- * Resident entry screen for submitting complaints, reports, and feedback,
- * and reviewing previous submissions.
+ * Resident entry screen for submitting complaints and reports,
+ * and reviewing previous submissions via Firestore.
  */
 public class ComplaintsReportActivity extends AppCompatActivity {
 
     private static final String TAG = "ComplaintsReport";
-    private static final String[] CATEGORIES = {"Complaint", "Report", "Feedback"};
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final String[] TYPES = {"Report", "Complaint"};
+
+    private static final String[] REPORT_CATEGORIES = {
+            "Accident / Vehicular Incident",
+            "Crime / Theft / Suspicious Activity",
+            "Fire / Electrical Hazard",
+            "Flooding / Natural Disaster",
+            "Road Obstruction / Fallen Tree",
+            "Medical Emergency",
+            "Lost & Found",
+            "Other"
+    };
+
+    private static final String[] COMPLAINT_CATEGORIES = {
+            "Complaint (General / formal neighbor or community dispute)",
+            "Noise & Disturbance (loud music, karaoke past curfew, rowdy behavior, parties)",
+            "Stray & Pet Issues (unleashed/stray dogs or livestock, animal nuisance, pet waste)",
+            "Waste & Sanitation (illegal dumping, uncollected garbage, clogged canals/drainage, stagnant water)",
+            "Public Safety & Order (suspicious activity, street fights, curfew violations, illegal vendors/obstructions)",
+            "Infrastructure & Streetlights (broken streetlights, damaged roads/sidewalks, fallen branches, drainage damage)",
+            "Neighbor / Property Dispute (boundary issues, encroaching structures, parking disputes, property damage)",
+            "Barangay Service / Official Concern (feedback about barangay operations, facilities, or personnel)",
+            "Other"
+    };
 
     private String residentEmail = "";
-    private Spinner spinnerCategory;
-    private TextInputEditText inputSubject, inputDescription, inputLocation;
+    private String residentUid = "";
+    private String residentName = "Resident";
+    private String residentPhone = "";
+    private String residentAddress = "";
+
+    private Spinner spinnerType, spinnerCategory;
+    private TextInputLayout layoutOtherCategory;
+    private TextInputEditText inputOtherCategory, inputSubject, inputDescription, inputLocation;
     private Button btnSubmit;
     private SwipeRefreshLayout refreshLayout;
     private TextView emptyView;
     private RecyclerView recyclerView;
     private ComplaintAdapter adapter;
+
+    private ListenerRegistration complaintsListener;
+    private ListenerRegistration reportsListener;
+    private final List<Complaint> complaintsList = new ArrayList<>();
+    private final List<Complaint> reportsList = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,14 +99,25 @@ public class ComplaintsReportActivity extends AppCompatActivity {
             return insets;
         });
 
-        residentEmail = getIntent().getStringExtra("EMAIL");
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser != null) {
+            residentUid = currentUser.getUid();
+            residentEmail = currentUser.getEmail();
+        }
+
+        if (getIntent().hasExtra("EMAIL") && getIntent().getStringExtra("EMAIL") != null) {
+            residentEmail = getIntent().getStringExtra("EMAIL");
+        }
         if (residentEmail == null || residentEmail.trim().isEmpty()) {
-            residentEmail = SessionManager.getEmail(this, "resident@iserveko.com");
+            residentEmail = SessionManager.getEmail(this, currentUser != null ? currentUser.getEmail() : "resident@iserveko.com");
         }
 
         findViewById(R.id.complaintsBack).setOnClickListener(v -> finish());
 
+        spinnerType = findViewById(R.id.spinnerSubmissionType);
         spinnerCategory = findViewById(R.id.spinnerComplaintCategory);
+        layoutOtherCategory = findViewById(R.id.layoutOtherCategory);
+        inputOtherCategory = findViewById(R.id.inputOtherCategory);
         inputSubject = findViewById(R.id.inputComplaintSubject);
         inputDescription = findViewById(R.id.inputComplaintDescription);
         inputLocation = findViewById(R.id.inputComplaintLocation);
@@ -82,20 +126,102 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         emptyView = findViewById(R.id.complaintsEmpty);
         recyclerView = findViewById(R.id.recyclerMyComplaints);
 
-        setupCategorySpinner();
+        setupSpinners();
         setupRecyclerView();
+        loadUserProfile();
 
         btnSubmit.setOnClickListener(v -> submitComplaint());
-        refreshLayout.setOnRefreshListener(this::loadMySubmissions);
-
-        loadMySubmissions();
+        refreshLayout.setOnRefreshListener(this::startRealtimeListeners);
     }
 
-    private void setupCategorySpinner() {
-        ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, CATEGORIES);
-        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerCategory.setAdapter(spinnerAdapter);
+    @Override
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListeners();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (complaintsListener != null) {
+            complaintsListener.remove();
+            complaintsListener = null;
+        }
+        if (reportsListener != null) {
+            reportsListener.remove();
+            reportsListener = null;
+        }
+    }
+
+    private void loadUserProfile() {
+        if (!residentUid.isEmpty()) {
+            FirebaseFirestore.getInstance().collection("users").document(residentUid).get()
+                    .addOnSuccessListener(doc -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (doc.exists()) {
+                            String name = doc.getString("fullName");
+                            if (name == null || name.isEmpty()) name = doc.getString("first_name");
+                            if (name != null && !name.isEmpty()) residentName = name;
+
+                            String email = doc.getString("email");
+                            if (email != null && !email.isEmpty()) residentEmail = email;
+
+                            String phone = doc.getString("phone");
+                            if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
+                            residentPhone = phone != null ? phone : "";
+
+                            String address = doc.getString("address");
+                            if (address == null || address.isEmpty()) address = doc.getString("Address");
+                            residentAddress = address != null ? address : "";
+                        }
+                    });
+        }
+    }
+
+    private void setupSpinners() {
+        ArrayAdapter<String> typeAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, TYPES);
+        typeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerType.setAdapter(typeAdapter);
+
+        spinnerType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateCategorySpinner(position == 0); // 0 = Report, 1 = Complaint
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                updateCategorySpinner(true);
+            }
+        });
+
+        updateCategorySpinner(true);
+    }
+
+    private void updateCategorySpinner(boolean isReport) {
+        String[] categories = isReport ? REPORT_CATEGORIES : COMPLAINT_CATEGORIES;
+        ArrayAdapter<String> categoryAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, categories);
+        categoryAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerCategory.setAdapter(categoryAdapter);
+
+        spinnerCategory.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                String selected = categories[position];
+                if (selected.startsWith("Other")) {
+                    layoutOtherCategory.setVisibility(View.VISIBLE);
+                } else {
+                    layoutOtherCategory.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                layoutOtherCategory.setVisibility(View.GONE);
+            }
+        });
     }
 
     private void setupRecyclerView() {
@@ -105,8 +231,24 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     }
 
     private void submitComplaint() {
-        String category = spinnerCategory.getSelectedItem() != null
-                ? spinnerCategory.getSelectedItem().toString() : "Complaint";
+        String selectedType = spinnerType.getSelectedItem() != null
+                ? spinnerType.getSelectedItem().toString() : "Report";
+        boolean isReport = "Report".equalsIgnoreCase(selectedType);
+
+        String selectedCategory = spinnerCategory.getSelectedItem() != null
+                ? spinnerCategory.getSelectedItem().toString() : "Other";
+        String finalCategory = selectedCategory;
+
+        if (selectedCategory.startsWith("Other")) {
+            String customCat = inputOtherCategory.getText() != null ? inputOtherCategory.getText().toString().trim() : "";
+            if (customCat.isEmpty()) {
+                inputOtherCategory.setError("Please specify category");
+                inputOtherCategory.requestFocus();
+                return;
+            }
+            finalCategory = customCat;
+        }
+
         String subject = inputSubject.getText() != null ? inputSubject.getText().toString().trim() : "";
         String description = inputDescription.getText() != null ? inputDescription.getText().toString().trim() : "";
         String location = inputLocation.getText() != null ? inputLocation.getText().toString().trim() : "";
@@ -124,192 +266,124 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         }
 
         setSubmitting(true);
+        String collectionName = isReport ? "Reports" : "Complaints";
 
-        executor.execute(() -> {
-            boolean success = false;
-            boolean connected = false;
-            String residentName = "";
+        Map<String, Object> data = new HashMap<>();
+        data.put("Category", finalCategory);
+        data.put("Subject", subject);
+        data.put("Description", description);
+        data.put("Location", location);
+        data.put("Status", "Pending");
+        data.put("ResidentEmail", residentEmail);
+        data.put("ResidentUid", residentUid);
+        data.put("ResidentName", residentName);
+        data.put("ResidentPhone", residentPhone);
+        data.put("ResidentAddress", residentAddress);
+        data.put("OfficialRemarks", "");
+        data.put("decidedAt", "");
+        data.put("decidedBy", "");
+        data.put("SubmittedAt", Timestamp.now());
 
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    connected = true;
-
-                    // Fetch resident display name from users table (dbo.users has first_name, last_name)
-                    try (PreparedStatement nameStmt = con.prepareStatement(
-                            "SELECT first_name, last_name FROM users WHERE email = ?")) {
-                        nameStmt.setString(1, residentEmail);
-                        try (ResultSet rs = nameStmt.executeQuery()) {
-                            if (rs.next()) {
-                                residentName = joinName(rs.getString("first_name"), "", rs.getString("last_name"));
-                            }
-                        }
-                    } catch (Exception nameEx) {
-                        Log.w(TAG, "Could not fetch resident name from users table: " + nameEx.getMessage());
-                    }
-
-                    if (residentName.isEmpty()) {
-                        residentName = SessionManager.getDisplayName(this, "Resident");
-                    }
-
-                    boolean isReport = "Report".equalsIgnoreCase(category);
-                    if (isReport) {
-                        // Insert into dbo.Reports
-                        String insertSql = "INSERT INTO dbo.Reports "
-                                + "(ResidentEmail, ResidentName, Category, Subject, Description, Location, Status, SubmittedAt, OfficialRemarks) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, 'Pending', CURRENT_TIMESTAMP, '')";
-
-                        try (PreparedStatement insertStmt = con.prepareStatement(insertSql)) {
-                            insertStmt.setString(1, residentEmail);
-                            insertStmt.setString(2, residentName);
-                            insertStmt.setString(3, category);
-                            insertStmt.setString(4, subject);
-                            insertStmt.setString(5, description);
-                            insertStmt.setString(6, location);
-                            success = insertStmt.executeUpdate() > 0;
-                        }
-                    } else {
-                        // Insert into dbo.Complaints (for Complaint and Feedback)
-                        String insertSql = "INSERT INTO dbo.Complaints "
-                                + "(ResidentEmail, ResidentName, Category, Subject, Description, Status, SubmittedAt, OfficialRemarks, Location) "
-                                + "VALUES (?, ?, ?, ?, ?, 'Pending', CURRENT_TIMESTAMP, '', ?)";
-
-                        try (PreparedStatement insertStmt = con.prepareStatement(insertSql)) {
-                            insertStmt.setString(1, residentEmail);
-                            insertStmt.setString(2, residentName);
-                            insertStmt.setString(3, category);
-                            insertStmt.setString(4, subject);
-                            insertStmt.setString(5, description);
-                            insertStmt.setString(6, location);
-                            success = insertStmt.executeUpdate() > 0;
-                        }
-                    }
-                } else {
-                    Log.e(TAG, "Database connection failed: connect_sql.getConnection() returned null.");
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to submit to SQL Server: " + e.getMessage(), e);
-            }
-
-            final boolean saved = success;
-            final boolean wasConnected = connected;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                setSubmitting(false);
-                if (saved) {
+        FirebaseFirestore.getInstance().collection(collectionName)
+                .add(data)
+                .addOnSuccessListener(documentReference -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setSubmitting(false);
                     Toast.makeText(ComplaintsReportActivity.this,
                             R.string.complaints_submit_success, Toast.LENGTH_SHORT).show();
                     inputSubject.setText("");
                     inputDescription.setText("");
                     inputLocation.setText("");
-                    spinnerCategory.setSelection(0);
-                    loadMySubmissions();
-                } else {
-                    if (!wasConnected) {
-                        Toast.makeText(ComplaintsReportActivity.this,
-                                "Could not connect to database. Please check your network and try again.",
-                                Toast.LENGTH_LONG).show();
-                    } else {
-                        Toast.makeText(ComplaintsReportActivity.this,
-                                R.string.complaints_submit_error, Toast.LENGTH_SHORT).show();
+                    inputOtherCategory.setText("");
+                    spinnerType.setSelection(0);
+                    startRealtimeListeners();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setSubmitting(false);
+                    Log.e(TAG, "Failed to submit complaint: " + e.getMessage(), e);
+                    Toast.makeText(ComplaintsReportActivity.this,
+                            R.string.complaints_submit_error, Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    private void startRealtimeListeners() {
+        if (isFinishing() || isDestroyed()) return;
+        refreshLayout.setRefreshing(true);
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+
+        if (complaintsListener != null) complaintsListener.remove();
+        if (reportsListener != null) reportsListener.remove();
+
+        Query complaintsQuery = db.collection("Complaints");
+        if (!residentUid.isEmpty()) complaintsQuery = complaintsQuery.whereEqualTo("ResidentUid", residentUid);
+        else complaintsQuery = complaintsQuery.whereEqualTo("ResidentEmail", residentEmail);
+
+        complaintsListener = complaintsQuery.addSnapshotListener((snapshot, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (error != null) {
+                Log.e(TAG, "Complaints listener error", error);
+                return;
+            }
+            complaintsList.clear();
+            if (snapshot != null) {
+                for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                    Complaint c = doc.toObject(Complaint.class);
+                    if (c != null) {
+                        c.setReport(false);
+                        complaintsList.add(c);
                     }
                 }
-            });
+            }
+            combineAndDisplay();
+        });
+
+        Query reportsQuery = db.collection("Reports");
+        if (!residentUid.isEmpty()) reportsQuery = reportsQuery.whereEqualTo("ResidentUid", residentUid);
+        else reportsQuery = reportsQuery.whereEqualTo("ResidentEmail", residentEmail);
+
+        reportsListener = reportsQuery.addSnapshotListener((snapshot, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (error != null) {
+                Log.e(TAG, "Reports listener error", error);
+                return;
+            }
+            reportsList.clear();
+            if (snapshot != null) {
+                for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                    Complaint r = doc.toObject(Complaint.class);
+                    if (r != null) {
+                        r.setReport(true);
+                        reportsList.add(r);
+                    }
+                }
+            }
+            combineAndDisplay();
         });
     }
 
-    private void loadMySubmissions() {
-        refreshLayout.setRefreshing(true);
+    private void combineAndDisplay() {
+        if (isFinishing() || isDestroyed()) return;
+        refreshLayout.setRefreshing(false);
+        List<Complaint> combinedList = new ArrayList<>();
+        combinedList.addAll(complaintsList);
+        combinedList.addAll(reportsList);
 
-        executor.execute(() -> {
-            List<Complaint> list = new ArrayList<>();
-            boolean loaded = false;
-            boolean connected = false;
-
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    connected = true;
-                    // Load from BOTH dbo.Complaints and dbo.Reports using UNION ALL
-                    String query = "SELECT ComplaintId AS Id, ResidentEmail, ResidentName, Category, Subject, "
-                            + "Description, Status, SubmittedAt, OfficialRemarks, Location, 0 AS IsReport "
-                            + "FROM dbo.Complaints WHERE ResidentEmail = ? "
-                            + "UNION ALL "
-                            + "SELECT ReportId AS Id, ResidentEmail, ResidentName, Category, Subject, "
-                            + "Description, Status, SubmittedAt, OfficialRemarks, Location, 1 AS IsReport "
-                            + "FROM dbo.Reports WHERE ResidentEmail = ? "
-                            + "ORDER BY SubmittedAt DESC";
-
-                    try (PreparedStatement stmt = con.prepareStatement(query)) {
-                        stmt.setString(1, residentEmail);
-                        stmt.setString(2, residentEmail);
-                        try (ResultSet rs = stmt.executeQuery()) {
-                            SimpleDateFormat dateFormat = new SimpleDateFormat(
-                                    "MMM dd, yyyy hh:mm a", Locale.getDefault());
-
-                            while (rs.next()) {
-                                int id = rs.getInt("Id");
-                                String email = rs.getString("ResidentEmail");
-                                String name = rs.getString("ResidentName");
-                                String cat = rs.getString("Category");
-                                String sub = rs.getString("Subject");
-                                String desc = rs.getString("Description");
-                                String status = rs.getString("Status");
-                                Timestamp ts = rs.getTimestamp("SubmittedAt");
-                                String submittedAt = ts != null ? dateFormat.format(ts) : rs.getString("SubmittedAt");
-                                String remarks = rs.getString("OfficialRemarks");
-                                String loc = rs.getString("Location");
-                                boolean isReport = rs.getInt("IsReport") == 1;
-
-                                list.add(new Complaint(id, email, name, cat, sub, desc, status,
-                                        submittedAt, remarks, loc, isReport));
-                            }
-                            loaded = true;
-                        }
-                    }
-                } else {
-                    Log.e(TAG, "Cannot load submissions: connect_sql.getConnection() returned null.");
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to load submissions from SQL Server: " + e.getMessage(), e);
+        combinedList.sort((o1, o2) -> {
+            Timestamp t1 = o1.getSubmittedAtTimestamp();
+            Timestamp t2 = o2.getSubmittedAtTimestamp();
+            if (t1 != null && t2 != null) {
+                return t2.compareTo(t1);
             }
-
-            final List<Complaint> result = list;
-            final boolean success = loaded;
-            final boolean wasConnected = connected;
-
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                refreshLayout.setRefreshing(false);
-                adapter.submitList(result);
-                emptyView.setVisibility(result.isEmpty() ? View.VISIBLE : View.GONE);
-                if (!success) {
-                    String msg = wasConnected
-                            ? "Could not load submissions. Please check connection."
-                            : "Cannot reach database. Check internet connection and Logcat (tag: " + TAG + ").";
-                    Toast.makeText(ComplaintsReportActivity.this, msg, Toast.LENGTH_SHORT).show();
-                }
-            });
+            return 0;
         });
+
+        adapter.submitList(combinedList);
+        emptyView.setVisibility(combinedList.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     private void setSubmitting(boolean submitting) {
         btnSubmit.setEnabled(!submitting);
         btnSubmit.setText(submitting ? R.string.complaints_submitting : R.string.complaints_submit);
-    }
-
-    private String joinName(String first, String middle, String last) {
-        StringBuilder sb = new StringBuilder();
-        for (String part : new String[]{first, middle, last}) {
-            if (part != null && !part.trim().isEmpty()) {
-                if (sb.length() > 0) sb.append(' ');
-                sb.append(part.trim());
-            }
-        }
-        return sb.toString();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdown();
     }
 }

@@ -40,7 +40,16 @@ public class Service extends AppCompatActivity {
         RecyclerView contactsList = findViewById(R.id.emergencyContactsRecyclerView);
         contactsList.setLayoutManager(new LinearLayoutManager(this));
         contactsList.setNestedScrollingEnabled(false);
-        contactsList.setAdapter(new EmergencyContactAdapter(EmergencyContacts.getAll()));
+
+        EmergencyContactAdapter adapter = new EmergencyContactAdapter(EmergencyRepository.getCachedOrFallback(this));
+        contactsList.setAdapter(adapter);
+
+        EmergencyRepository.loadActiveContactsAsync(this, contacts -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (contacts != null && !contacts.isEmpty()) {
+                adapter.updateContacts(contacts);
+            }
+        });
 
         findViewById(R.id.cardMeetingRequest).setOnClickListener(v -> {
             Intent intent = new Intent(this, isOfficial

@@ -45,6 +45,12 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
         String mobile = resident.getMobile();
         holder.txtResidentMobile.setText(mobile.isEmpty() ? "📞 Mobile: N/A" : "📞 Mobile: " + mobile);
 
+        String civilStatus = resident.getCivilStatus();
+        holder.txtResidentCivilStatus.setText(civilStatus.isEmpty() ? "💍 Civil Status: N/A" : "💍 Civil Status: " + civilStatus);
+
+        String birthdate = resident.getBirthdate();
+        holder.txtResidentBirthdate.setText(birthdate.isEmpty() ? "🎂 Birthdate: N/A" : "🎂 Birthdate: " + birthdate);
+
         String role = resident.getRole();
         holder.txtRoleBadge.setText(role.toUpperCase());
     }
@@ -64,7 +70,8 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
                 if (user.getFullName().toLowerCase().contains(lower)
                         || user.getEmail().toLowerCase().contains(lower)
                         || user.getAddress().toLowerCase().contains(lower)
-                        || user.getMobile().toLowerCase().contains(lower)) {
+                        || user.getMobile().toLowerCase().contains(lower)
+                        || user.getCivilStatus().toLowerCase().contains(lower)) {
                     filtered.add(user);
                 }
             }
@@ -81,7 +88,7 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
     }
 
     static class ResidentViewHolder extends RecyclerView.ViewHolder {
-        TextView txtResidentName, txtResidentEmail, txtResidentAddress, txtResidentMobile, txtRoleBadge;
+        TextView txtResidentName, txtResidentEmail, txtResidentAddress, txtResidentMobile, txtResidentCivilStatus, txtResidentBirthdate, txtRoleBadge;
 
         public ResidentViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -89,6 +96,8 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
             txtResidentEmail = itemView.findViewById(R.id.txtResidentEmail);
             txtResidentAddress = itemView.findViewById(R.id.txtResidentAddress);
             txtResidentMobile = itemView.findViewById(R.id.txtResidentMobile);
+            txtResidentCivilStatus = itemView.findViewById(R.id.txtResidentCivilStatus);
+            txtResidentBirthdate = itemView.findViewById(R.id.txtResidentBirthdate);
             txtRoleBadge = itemView.findViewById(R.id.txtRoleBadge);
         }
     }

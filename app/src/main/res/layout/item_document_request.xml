@@ -7,7 +7,7 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="6dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="16dp"
     app:strokeColor="@color/dash_teal_light"
     app:strokeWidth="1dp">
@@ -31,7 +31,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#F44336"
+                android:textColor="?attr/colorPrimary"
                 android:textStyle="bold"
                 tools:text="📄 Barangay Clearance" />
 
@@ -147,11 +147,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginStart="8dp"
-                android:backgroundTint="#F44336"
+                android:backgroundTint="?attr/colorPrimary"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="0dp"
                 android:text="Approve"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -159,11 +159,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginStart="8dp"
-                android:backgroundTint="#F44336"
+                android:backgroundTint="?attr/colorPrimary"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="0dp"
                 android:text="Ready for Pickup"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="12sp" />
 
             <ImageView
@@ -176,7 +176,7 @@
                 android:focusable="true"
                 android:padding="6dp"
                 android:src="@drawable/delete"
-                app:tint="#F44336"
+                app:tint="?attr/colorPrimary"
                 tools:ignore="ContentDescription" />
         </LinearLayout>
 

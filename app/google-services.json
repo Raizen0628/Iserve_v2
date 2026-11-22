@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1081376996538",
+    "project_id": "iserveko",
+    "storage_bucket": "iserveko.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1081376996538:android:49714ba1049a770f52d683",
+        "android_client_info": {
+          "package_name": "com.example.iserveko"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGZtpiJI7YSrEMcErC94nEmaSYucfm64U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

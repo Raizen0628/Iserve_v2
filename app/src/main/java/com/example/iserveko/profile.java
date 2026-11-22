@@ -1,12 +1,18 @@
 package com.example.iserveko;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -18,22 +24,25 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FirebaseFirestore;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.io.ByteArrayOutputStream;
+import java.util.HashMap;
+import java.util.Map;
 
 public class profile extends AppCompatActivity {
 
     private TextView txtProfileName, txtProfileEmail, txtProfileAddress, txtProfileMobile;
     private EditText inputBio;
-    private String residentEmail = "resident@iserveko.com";
+    private ImageView imgProfilePicture;
+    private String residentEmail = "";
+    private String residentUid = "";
     private boolean isOfficial = false;
-    private final ExecutorService profileExecutor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final int PICK_IMAGE_REQUEST = 1001;
+    private FirebaseFirestore db;
+    private FirebaseAuth auth;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,10 +57,17 @@ public class profile extends AppCompatActivity {
             return insets;
         });
 
+        db = FirebaseFirestore.getInstance();
+        auth = FirebaseAuth.getInstance();
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser != null) {
+            residentUid = currentUser.getUid();
+        }
+
         if (getIntent().hasExtra("EMAIL")) {
             residentEmail = getIntent().getStringExtra("EMAIL");
         } else {
-            residentEmail = SessionManager.getEmail(this, "resident@iserveko.com");
+            residentEmail = SessionManager.getEmail(this, currentUser != null ? currentUser.getEmail() : "resident@iserveko.com");
         }
         isOfficial = getIntent().getBooleanExtra("IS_OFFICIAL", 
                 SessionManager.isOfficial(this, false));
@@ -60,25 +76,35 @@ public class profile extends AppCompatActivity {
         txtProfileEmail = findViewById(R.id.txtProfileEmail);
         txtProfileAddress = findViewById(R.id.txtProfileAddress);
         txtProfileMobile = findViewById(R.id.txtProfileMobile);
+        imgProfilePicture = findViewById(R.id.imgProfilePicture);
+
+        imgProfilePicture.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+            startActivityForResult(Intent.createChooser(intent, "Select Profile Picture"), PICK_IMAGE_REQUEST);
+        });
+
         txtProfileName.setOnClickListener(v -> showEditNameDialog());
         txtProfileAddress.setOnClickListener(v -> showEditProfileValueDialog(true));
         txtProfileMobile.setOnClickListener(v -> showEditProfileValueDialog(false));
         inputBio = findViewById(R.id.inputBio);
+
         String savedDisplayName = SessionManager.getDisplayName(this, "").trim();
-        txtProfileName.setText(savedDisplayName);
+        txtProfileName.setText(savedDisplayName.isEmpty() ? "Resident" : savedDisplayName);
         txtProfileEmail.setText(residentEmail);
         String savedAddress = SessionManager.getAddress(this, "");
         String savedMobile = SessionManager.getMobile(this, "");
         txtProfileAddress.setText(profileValueOrFallback(savedAddress));
         txtProfileMobile.setText(profileValueOrFallback(savedMobile));
-        Log.d("PROFILE_SESSION", "Read session fields: address=" + savedAddress
-                + ", mobile=" + savedMobile);
 
         findViewById(R.id.btnSaveBio).setOnClickListener(v -> saveBio());
-
+        findViewById(R.id.btnSecureAccount).setOnClickListener(v -> {
+            startActivity(new Intent(this, TotpSetupActivity.class));
+        });
         findViewById(R.id.btnChangePassword).setOnClickListener(v -> showChangePasswordDialog());
 
         findViewById(R.id.btnLogOut).setOnClickListener(v -> {
+            auth.signOut();
             SessionManager.clearSession(this);
             Intent intent = new Intent(this, MainActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
@@ -115,7 +141,67 @@ public class profile extends AppCompatActivity {
             }
             return false;
         });
+    }
 
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_IMAGE_REQUEST && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            uploadProfilePicture(uri);
+        }
+    }
+
+    private void uploadProfilePicture(Uri uri) {
+        if (residentUid.isEmpty()) return;
+        byte[] jpegBytes = compressUriToJpeg(uri);
+        if (jpegBytes == null) {
+            Toast.makeText(this, "Could not process image.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String base64Image = Base64.encodeToString(jpegBytes, Base64.DEFAULT);
+        db.collection("users").document(residentUid)
+                .update("profilePicture", base64Image)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Profile picture updated successfully!", Toast.LENGTH_SHORT).show();
+                    Bitmap bmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length);
+                    if (bmp != null) imgProfilePicture.setImageBitmap(bmp);
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e("Firestore", "Failed to upload profile picture", e);
+                    Toast.makeText(this, "Could not save profile picture.", Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    private byte[] compressUriToJpeg(Uri uri) {
+        try {
+            Bitmap bitmap;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
+                bitmap = ImageDecoder.decodeBitmap(source);
+            } else {
+                bitmap = MediaStore.Images.Media.getBitmap(getContentResolver(), uri);
+            }
+            if (bitmap == null) return null;
+            int w = bitmap.getWidth();
+            int h = bitmap.getHeight();
+            int max = Math.max(w, h);
+            if (max > 800) {
+                float scale = 800f / max;
+                int nw = Math.round(w * scale);
+                int nh = Math.round(h * scale);
+                bitmap = Bitmap.createScaledBitmap(bitmap, nw, nh, true);
+            }
+            ByteArrayOutputStream stream = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream);
+            return stream.toByteArray();
+        } catch (Exception e) {
+            Log.e("COMPRESS", "Error compressing image", e);
+            return null;
+        }
     }
 
     @Override
@@ -125,79 +211,42 @@ public class profile extends AppCompatActivity {
     }
 
     private void loadUserProfile() {
-        if (residentEmail == null || residentEmail.trim().isEmpty()) return;
-        profileExecutor.execute(() -> {
-            ProfileData result = loadCloudProfile();
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                bindProfile(result);
-            });
-        });
-    }
+        if (residentUid.isEmpty() && (residentEmail == null || residentEmail.trim().isEmpty())) return;
 
-    private ProfileData loadCloudProfile() {
-        try (Connection connection = connect_sql.getConnection()) {
-            if (connection == null) return null;
-            ProfileData profile;
-            try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT first_name, middle_name, last_name, email, address, mobile, role, position FROM users WHERE email = ?")) {
-                statement.setString(1, residentEmail);
-                try (ResultSet result = statement.executeQuery()) {
-                    if (!result.next()) return null;
-                    profile = new ProfileData(
-                            safe(result.getString("email")),
-                            joinName(result.getString("first_name"), result.getString("middle_name"),
-                                    result.getString("last_name")),
-                            safe(result.getString("address")),
-                            safe(result.getString("mobile")),
-                            safe(result.getString("role")),
-                            safe(result.getString("position")),
-                            "");
-                }
-            }
-            try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT bio FROM users WHERE email = ?")) {
-                statement.setString(1, residentEmail);
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next()) profile.bio = safe(result.getString("bio"));
-                }
-            } catch (Exception missingBioColumn) {
-                Log.i("PROFILE_BIO", "Cloud bio is unavailable until the users bio column is added.");
-            }
-            return profile;
-        } catch (Exception e) {
-            Log.e("PROFILE_LOAD", "Could not load the profile from SQL Server for " + residentEmail, e);
-            return null;
+        if (!residentUid.isEmpty()) {
+            db.collection("users").document(residentUid).get()
+                    .addOnSuccessListener(doc -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (doc.exists()) {
+                            String fullName = doc.getString("fullName");
+                            if (fullName == null || fullName.isEmpty()) fullName = doc.getString("first_name");
+                            String email = doc.getString("email");
+                            if (email == null || email.isEmpty()) email = residentEmail;
+                            String address = doc.getString("address");
+                            String phone = doc.getString("phone");
+                            if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
+                            String bio = doc.getString("bio");
+                            String picBase64 = doc.getString("profilePicture");
+
+                            txtProfileName.setText(fullName != null && !fullName.isEmpty() ? fullName : "Resident");
+                            txtProfileEmail.setText(email);
+                            txtProfileAddress.setText(profileValueOrFallback(address));
+                            txtProfileMobile.setText(profileValueOrFallback(phone));
+                            if (bio != null) inputBio.setText(bio);
+
+                            if (picBase64 != null && !picBase64.isEmpty()) {
+                                try {
+                                    byte[] bytes = Base64.decode(picBase64, Base64.DEFAULT);
+                                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                                    if (bmp != null) imgProfilePicture.setImageBitmap(bmp);
+                                } catch (Exception ignored) {}
+                            }
+
+                            SessionManager.saveUserSession(this, residentUid, fullName, email, address, phone, isOfficial);
+                        }
+                    })
+                    .addOnFailureListener(e -> Log.e("Firestore", "Failed to load user profile", e));
         }
-    }
-
-    private void bindProfile(ProfileData profile) {
-        if (profile != null) {
-            String name = profile.name.isEmpty()
-                    ? SessionManager.getDisplayName(this, "") : profile.name;
-            String email = profile.email.isEmpty() ? residentEmail : profile.email;
-            String address = profileValueOrFallback(profile.address);
-            String mobile = profileValueOrFallback(profile.mobile);
-            txtProfileName.setText(name);
-            txtProfileEmail.setText(email);
-            txtProfileAddress.setText(address);
-            txtProfileMobile.setText(mobile);
-            Log.d("PROFILE_LOAD", "SQL row for " + email + ": name=" + name
-                    + ", address=" + profile.address + ", mobile=" + profile.mobile);
-            SessionManager.saveUserSession(
-                    this,
-                    SessionManager.getUserId(this, ""),
-                    name,
-                    email,
-                    profile.address,
-                    profile.mobile,
-                    isOfficial);
-            android.util.Log.d("PROFILE_LOAD",
-                    "Loaded profile for " + email + ", name=" + name);
-        }
-
-        String remoteBio = profile == null ? "" : safe(profile.bio);
-        inputBio.setText(remoteBio.isEmpty() ? createGeneratedBio(profile) : remoteBio);
     }
 
     private void showEditProfileValueDialog(boolean addressField) {
@@ -221,46 +270,39 @@ public class profile extends AppCompatActivity {
     }
 
     private void saveProfileValue(boolean addressField, String value) {
-        String column = addressField ? "address" : "mobile";
-        profileExecutor.execute(() -> {
-            boolean saved = false;
-            try (Connection connection = connect_sql.getConnection();
-                 PreparedStatement statement = connection == null ? null
-                         : connection.prepareStatement(
-                                 "UPDATE users SET " + column + " = ? WHERE email = ?")) {
-                if (statement != null) {
-                    statement.setString(1, value);
-                    statement.setString(2, residentEmail);
-                    saved = statement.executeUpdate() == 1;
-                }
-            } catch (Exception e) {
-                Log.e("PROFILE_CONTACT_SAVE", "SQL Server " + column + " update failed.", e);
-            }
+        if (residentUid.isEmpty()) return;
+        String fieldKey = addressField ? "address" : "phone";
 
-            boolean savedOnServer = saved;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (!savedOnServer) {
+        Map<String, Object> updates = new HashMap<>();
+        updates.put(fieldKey, value);
+        if (!addressField) {
+            updates.put("mobile", value); // support both
+        }
+
+        db.collection("users").document(residentUid)
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String address = addressField ? value : txtProfileAddress.getText().toString();
+                    String mobile = addressField ? txtProfileMobile.getText().toString() : value;
+                    if ("Not set".equals(address)) address = "";
+                    if ("Not set".equals(mobile)) mobile = "";
+                    (addressField ? txtProfileAddress : txtProfileMobile)
+                            .setText(profileValueOrFallback(value));
+                    SessionManager.saveUserSession(
+                            this,
+                            residentUid,
+                            txtProfileName.getText().toString(),
+                            residentEmail,
+                            address,
+                            mobile,
+                            isOfficial);
+                    Toast.makeText(this, "Profile details saved.", Toast.LENGTH_SHORT).show();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Could not save the change.", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                String address = addressField ? value : txtProfileAddress.getText().toString();
-                String mobile = addressField ? txtProfileMobile.getText().toString() : value;
-                if ("Not set".equals(address)) address = "";
-                if ("Not set".equals(mobile)) mobile = "";
-                (addressField ? txtProfileAddress : txtProfileMobile)
-                        .setText(profileValueOrFallback(value));
-                SessionManager.saveUserSession(
-                        this,
-                        SessionManager.getUserId(this, ""),
-                        txtProfileName.getText().toString(),
-                        residentEmail,
-                        address,
-                        mobile,
-                        isOfficial);
-                Toast.makeText(this, "Profile details saved.", Toast.LENGTH_SHORT).show();
-            });
-        });
+                });
     }
 
     private void showEditNameDialog() {
@@ -280,140 +322,54 @@ public class profile extends AppCompatActivity {
     }
 
     private void saveProfileName(String fullName) {
-        String[] parts = fullName.trim().split("\\s+");
-        if (parts.length < 2 || fullName.trim().isEmpty()) {
-            Toast.makeText(this, "Enter first and last name.", Toast.LENGTH_SHORT).show();
+        if (fullName.isEmpty() || residentUid.isEmpty()) {
+            Toast.makeText(this, "Enter a valid name.", Toast.LENGTH_SHORT).show();
             return;
         }
-        String firstName = parts[0];
-        String lastName = parts[parts.length - 1];
-        StringBuilder middleName = new StringBuilder();
-        for (int index = 1; index < parts.length - 1; index++) {
-            if (middleName.length() > 0) middleName.append(' ');
-            middleName.append(parts[index]);
-        }
 
-        profileExecutor.execute(() -> {
-            boolean saved = false;
-            try (Connection connection = connect_sql.getConnection();
-                 PreparedStatement statement = connection == null ? null
-                         : connection.prepareStatement(
-                                 "UPDATE users SET first_name = ?, middle_name = ?, last_name = ? WHERE email = ?")) {
-                if (statement != null) {
-                    statement.setString(1, firstName);
-                    statement.setString(2, middleName.toString());
-                    statement.setString(3, lastName);
-                    statement.setString(4, residentEmail);
-                    saved = statement.executeUpdate() == 1;
-                }
-            } catch (Exception e) {
-                Log.e("PROFILE_NAME_SAVE", "SQL Server name update failed.", e);
-            }
-
-            boolean savedOnServer = saved;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (savedOnServer) {
+        db.collection("users").document(residentUid)
+                .update("fullName", fullName)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
                     txtProfileName.setText(fullName);
                     SessionManager.saveUserSession(
                             this,
-                            SessionManager.getUserId(this, ""),
+                            residentUid,
                             fullName,
                             residentEmail,
                             txtProfileAddress.getText().toString(),
                             txtProfileMobile.getText().toString(),
                             isOfficial);
                     Toast.makeText(this, "Name saved.", Toast.LENGTH_SHORT).show();
-                } else {
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Could not save the name.", Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+                });
     }
 
     private void saveBio() {
+        if (residentUid.isEmpty()) return;
         String bio = inputBio.getText() == null ? "" : inputBio.getText().toString().trim();
         View saveButton = findViewById(R.id.btnSaveBio);
         saveButton.setEnabled(false);
-        profileExecutor.execute(() -> {
-            boolean cloudSaved = false;
-            try (Connection connection = connect_sql.getConnection();
-                 PreparedStatement statement = connection == null ? null
-                         : connection.prepareStatement("UPDATE users SET bio = ? WHERE email = ?")) {
-                if (statement != null) {
-                    statement.setString(1, bio);
-                    statement.setString(2, residentEmail);
-                    cloudSaved = statement.executeUpdate() == 1;
-                }
-            } catch (Exception e) {
-                Log.w("PROFILE_BIO_SAVE", "SQL Server bio update failed.", e);
-            }
 
-            final boolean savedOnServer = cloudSaved;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                saveButton.setEnabled(true);
-                Toast.makeText(this, savedOnServer
-                        ? R.string.profile_bio_saved : R.string.profile_bio_save_error, Toast.LENGTH_SHORT).show();
-                if (savedOnServer) inputBio.setText(bio);
-            });
-        });
-    }
-
-    private String createGeneratedBio(ProfileData profile) {
-        String role = profile == null ? "" : profile.role;
-        String address = profile == null ? "" : profile.address;
-        String position = profile == null ? "" : profile.position;
-        if (role.toLowerCase(java.util.Locale.ROOT).contains("official")) {
-            return position.isEmpty() ? getString(R.string.profile_bio_official)
-                    : getString(R.string.profile_bio_official_position, position);
-        }
-        if (!address.isEmpty()) {
-            if (address.toLowerCase(java.util.Locale.ROOT).contains("lipa city")) {
-                return getString(R.string.profile_bio_resident_address, address);
-            }
-            return getString(R.string.profile_bio_resident_address_city, address);
-        }
-        return getString(R.string.profile_bio_resident_default);
+        db.collection("users").document(residentUid)
+                .update("bio", bio)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    saveButton.setEnabled(true);
+                    Toast.makeText(this, R.string.profile_bio_saved, Toast.LENGTH_SHORT).show();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    saveButton.setEnabled(true);
+                    Toast.makeText(this, R.string.profile_bio_save_error, Toast.LENGTH_SHORT).show();
+                });
     }
 
     private String profileValueOrFallback(String value) {
         return value == null || value.trim().isEmpty() ? "Not set" : value.trim();
-    }
-
-    private String joinName(String first, String middle, String last) {
-        StringBuilder name = new StringBuilder();
-        for (String part : new String[]{first, middle, last}) {
-            if (part != null && !part.trim().isEmpty()) {
-                if (name.length() > 0) name.append(' ');
-                name.append(part.trim());
-            }
-        }
-        return name.toString();
-    }
-
-    private String safe(String value) { return value == null ? "" : value.trim(); }
-
-    /** Holds user fields loaded from SQL Server. */
-    private static class ProfileData {
-        final String email;
-        final String name;
-        final String address;
-        final String mobile;
-        final String role;
-        final String position;
-        String bio;
-
-        ProfileData(String email, String name, String address, String mobile,
-                    String role, String position, String bio) {
-            this.email = email;
-            this.name = name;
-            this.address = address;
-            this.mobile = mobile;
-            this.role = role;
-            this.position = position;
-            this.bio = bio;
-        }
     }
 
     private void showChangePasswordDialog() {
@@ -452,51 +408,20 @@ public class profile extends AppCompatActivity {
                         return;
                     }
 
-                    updatePasswordOnServerAndLocal(newPass);
+                    updatePassword(newPass);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void updatePasswordOnServerAndLocal(String newPassword) {
-        profileExecutor.execute(() -> {
-            boolean serverUpdated = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement stmt = con.prepareStatement(
-                            "UPDATE users SET password = ? WHERE email = ?")) {
-                        stmt.setString(1, newPassword);
-                        stmt.setString(2, residentEmail);
-                        serverUpdated = stmt.executeUpdate() > 0;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("PASSWORD_UPDATE", "Failed to update password on SQL Server", e);
-            }
-
-            boolean localUpdated = false;
-            try (DatabaseHelper dbHelper = new DatabaseHelper(this)) {
-                localUpdated = dbHelper.updatePassword(residentEmail, newPassword);
-            } catch (Exception ignored) {}
-
-            final boolean success = serverUpdated || localUpdated;
-
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (success) {
-                    Toast.makeText(this, "Password updated successfully!", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, "Failed to update password. Please check connection.", Toast.LENGTH_LONG).show();
-                }
-            });
-        });
+    private void updatePassword(String newPassword) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user != null) {
+            user.updatePassword(newPassword)
+                    .addOnSuccessListener(aVoid -> Toast.makeText(this, "Password updated successfully!", Toast.LENGTH_SHORT).show())
+                    .addOnFailureListener(e -> Toast.makeText(this, "Failed to update password: " + e.getMessage(), Toast.LENGTH_LONG).show());
+        } else {
+            Toast.makeText(this, "User not signed in.", Toast.LENGTH_SHORT).show();
+        }
     }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        profileExecutor.shutdown();
-    }
-
 }
-

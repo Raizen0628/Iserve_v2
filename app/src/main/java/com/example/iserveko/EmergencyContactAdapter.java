@@ -19,14 +19,25 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Renders emergency agencies with styled direct dial action rows. */
 public class EmergencyContactAdapter extends RecyclerView.Adapter<EmergencyContactAdapter.Holder> {
-    private final List<EmergencyContact> contacts;
+    private final List<EmergencyContact> contacts = new ArrayList<>();
 
     public EmergencyContactAdapter(List<EmergencyContact> contacts) {
-        this.contacts = contacts;
+        if (contacts != null) {
+            this.contacts.addAll(contacts);
+        }
+    }
+
+    public void updateContacts(List<EmergencyContact> newContacts) {
+        this.contacts.clear();
+        if (newContacts != null) {
+            this.contacts.addAll(newContacts);
+        }
+        notifyDataSetChanged();
     }
 
     @NonNull
@@ -82,13 +93,13 @@ public class EmergencyContactAdapter extends RecyclerView.Adapter<EmergencyConta
             TextView numberText = new TextView(context);
             numberText.setText(number);
             numberText.setTextSize(15);
-            numberText.setTextColor(ContextCompat.getColor(context, R.color.black));
+            numberText.setTextColor(ContextCompat.getColor(context, R.color.text_primary));
             numberText.setTypeface(null, android.graphics.Typeface.BOLD);
             LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             numberText.setLayoutParams(textParams);
 
             MaterialButton callBtn = new MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle);
-            callBtn.setText("Call");
+            callBtn.setText(R.string.emergency_call_action);
             callBtn.setCornerRadius((int) (context.getResources().getDisplayMetrics().density * 18));
             callBtn.setBackgroundColor(ContextCompat.getColor(context, R.color.dash_red));
             callBtn.setTextColor(ContextCompat.getColor(context, R.color.white));
@@ -117,11 +128,16 @@ public class EmergencyContactAdapter extends RecyclerView.Adapter<EmergencyConta
     }
 
     private void dial(Context context, String number) {
-        Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number.replaceAll("[^+0-9]", "")));
+        String digitsOnly = number != null ? number.replaceAll("[^0-9]", "") : "";
+        if (digitsOnly.isEmpty()) {
+            Toast.makeText(context, R.string.emergency_dialer_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + digitsOnly));
         try {
             context.startActivity(intent);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(context, "No dialer app is available.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, R.string.emergency_dialer_unavailable, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -130,7 +146,7 @@ public class EmergencyContactAdapter extends RecyclerView.Adapter<EmergencyConta
         return contacts.size();
     }
 
-    static class Holder extends RecyclerView.ViewHolder {
+    public static class Holder extends RecyclerView.ViewHolder {
         final TextView name;
         final TextView categoryBadge;
         final LinearLayout numbers;

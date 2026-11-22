@@ -44,7 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textColor="@color/text_grey" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
         <TextView
             android:id="@+id/meetingDateTime"
             android:layout_width="match_parent"
@@ -63,8 +63,30 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="@color/text_grey" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
+        <!-- Proposed Reschedule Notice -->
+        <LinearLayout
+            android:id="@+id/meetingRescheduleContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_status_badge"
+            android:backgroundTint="?attr/colorSurfaceVariant"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/meetingRescheduleNotice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="?attr/colorPrimary"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Official Actions -->
         <LinearLayout
             android:id="@+id/meetingActions"
             android:layout_width="match_parent"
@@ -79,11 +101,47 @@
                 android:layout_height="wrap_content"
                 android:text="@string/meeting_decline" />
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/meetingReschedule"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/meeting_reschedule"
+                android:textColor="?attr/colorPrimary"
+                app:strokeColor="?attr/colorPrimary" />
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/meetingApprove"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:text="@string/meeting_approve" />
+        </LinearLayout>
+
+        <!-- Resident Reschedule Actions -->
+        <LinearLayout
+            android:id="@+id/meetingResidentActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="end"
+            android:orientation="horizontal"
+            android:visibility="gone">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/meetingResidentDecline"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/meeting_decline_proposal"
+                android:textColor="?attr/colorPrimary"
+                app:strokeColor="?attr/colorPrimary" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/meetingResidentAccept"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="?attr/colorPrimary"
+                android:text="@string/meeting_accept_proposal"
+                android:textColor="?attr/colorOnPrimary" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

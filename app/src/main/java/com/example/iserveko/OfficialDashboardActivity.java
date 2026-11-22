@@ -2,6 +2,8 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
+import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -24,6 +26,8 @@ public class OfficialDashboardActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
+
+        setupHeader();
 
         findViewById(R.id.cardManageAnnouncements).setOnClickListener(v ->
                 startActivity(new Intent(this, AnnouncementOfficialActivity.class))
@@ -56,14 +60,75 @@ public class OfficialDashboardActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
-        setupBottomNavigation();
+        // Command Center Card (only visible/accessible when role = "Barangay Official")
+        View cardCommandCenter = findViewById(R.id.cardCommandCenter);
+        if (cardCommandCenter != null) {
+            boolean isOfficial = SessionManager.isOfficial(this, true);
+            cardCommandCenter.setVisibility(isOfficial ? View.VISIBLE : View.GONE);
+            cardCommandCenter.setOnClickListener(v -> {
+                Intent intent = new Intent(this, CommandCenterActivity.class);
+                if (getIntent().hasExtra("EMAIL")) {
+                    intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
+                }
+                intent.putExtra("IS_OFFICIAL", true);
+                startActivity(intent);
+            });
+        }
 
+        // Ronda Requests Card
+        View cardRondaRequests = findViewById(R.id.cardRondaRequests);
+        if (cardRondaRequests != null) {
+            cardRondaRequests.setOnClickListener(v -> {
+                Intent intent = new Intent(this, RondaRequestOfficialActivity.class);
+                if (getIntent().hasExtra("EMAIL")) {
+                    intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
+                }
+                intent.putExtra("IS_OFFICIAL", true);
+                startActivity(intent);
+            });
+        }
+
+        // Emergency Numbers Management Card
+        View cardEmergencyManage = findViewById(R.id.cardEmergencyManage);
+        if (cardEmergencyManage != null) {
+            cardEmergencyManage.setOnClickListener(v -> {
+                Intent intent = new Intent(this, EmergencyManageActivity.class);
+                if (getIntent().hasExtra("EMAIL")) {
+                    intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
+                }
+                intent.putExtra("IS_OFFICIAL", true);
+                startActivity(intent);
+            });
+        }
+
+        setupBottomNavigation();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        setupHeader();
         setupBottomNavigation();
+    }
+
+    private void setupHeader() {
+        TextView headerGreeting = findViewById(R.id.txtHeaderGreeting);
+        if (headerGreeting != null) {
+            String name = SessionManager.getDisplayName(this, "").trim();
+            String firstName = name.isEmpty() ? "Official" : name.split("\\s+")[0];
+            headerGreeting.setText("Mabuhay, " + firstName);
+        }
+        View headerProfile = findViewById(R.id.headerProfileLayout);
+        if (headerProfile != null) {
+            headerProfile.setOnClickListener(v -> {
+                Intent intent = new Intent(this, profile.class);
+                if (getIntent().hasExtra("EMAIL")) {
+                    intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
+                }
+                intent.putExtra("IS_OFFICIAL", true);
+                startActivity(intent);
+            });
+        }
     }
 
     private void setupBottomNavigation() {
@@ -100,7 +165,13 @@ public class OfficialDashboardActivity extends AppCompatActivity {
     }
 
     private void showPendingRequestsTypeDialog() {
-        String[] options = {"📄 Document Requests (Clearances & Certificates)", "🪑 Equipment Borrowing (Tables & Chairs)", "Meeting Requests", "💬 Complaints & Reports"};
+        String[] options = {
+                "📄 Document Requests (Clearances & Certificates)",
+                "🪑 Equipment Borrowing (Tables & Chairs)",
+                "📅 Meeting Requests",
+                "💬 Complaints & Reports",
+                "🚨 Ronda Patrol Requests"
+        };
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Manage Pending Requests")
                 .setItems(options, (dialog, which) -> {
@@ -120,10 +191,15 @@ public class OfficialDashboardActivity extends AppCompatActivity {
                             intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
                         }
                         startActivity(intent);
+                    } else if (which == 4) {
+                        Intent intent = new Intent(this, RondaRequestOfficialActivity.class);
+                        if (getIntent().hasExtra("EMAIL")) {
+                            intent.putExtra("EMAIL", getIntent().getStringExtra("EMAIL"));
+                        }
+                        startActivity(intent);
                     }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
-
 }

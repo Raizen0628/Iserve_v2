@@ -1,8 +1,6 @@
 package com.example.iserveko;
 
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -23,28 +21,28 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.chip.ChipGroup;
+import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 /**
- * Official screen to review, filter, and update resident complaints and reports.
+ * Official screen to review, filter, and update resident complaints and reports via Firestore.
  */
 public class ComplaintsOfficialActivity extends AppCompatActivity {
 
     private static final String TAG = "ComplaintsOfficial";
-    private static final String[] STATUS_OPTIONS = {"Pending", "In Review", "Resolved", "Dismissed"};
-
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final String[] STATUS_OPTIONS = {"Pending", "In Review", "Resolved", "Declined"};
 
     private SwipeRefreshLayout refreshLayout;
     private RecyclerView recyclerView;
@@ -52,6 +50,13 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
     private ChipGroup chipGroupStatus;
     private ComplaintAdapter adapter;
     private String currentFilter = "All";
+
+    private ListenerRegistration complaintsListener;
+    private ListenerRegistration reportsListener;
+    private final List<Complaint> complaintsList = new ArrayList<>();
+    private final List<Complaint> reportsList = new ArrayList<>();
+
+    private String officialFullName = "Barangay Official";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,9 +79,45 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
 
         setupRecyclerView();
         setupFilterChips();
+        loadOfficialProfile();
 
-        refreshLayout.setOnRefreshListener(this::loadComplaints);
-        loadComplaints();
+        refreshLayout.setOnRefreshListener(this::startRealtimeListeners);
+    }
+
+    private void loadOfficialProfile() {
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser != null) {
+            FirebaseFirestore.getInstance().collection("users").document(currentUser.getUid()).get()
+                    .addOnSuccessListener(doc -> {
+                        if (doc.exists()) {
+                            String name = doc.getString("fullName");
+                            if (name != null && !name.trim().isEmpty()) {
+                                officialFullName = name.trim();
+                            } else {
+                                officialFullName = SessionManager.getDisplayName(this, "Barangay Official");
+                            }
+                        }
+                    });
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListeners();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (complaintsListener != null) {
+            complaintsListener.remove();
+            complaintsListener = null;
+        }
+        if (reportsListener != null) {
+            reportsListener.remove();
+            reportsListener = null;
+        }
     }
 
     private void setupRecyclerView() {
@@ -95,7 +136,7 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
             } else if (checkedIds.contains(R.id.chipResolved)) {
                 currentFilter = "Resolved";
             } else if (checkedIds.contains(R.id.chipDismissed)) {
-                currentFilter = "Dismissed";
+                currentFilter = "Declined";
             } else {
                 currentFilter = "All";
             }
@@ -104,77 +145,74 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         });
     }
 
-    private void loadComplaints() {
+    private void startRealtimeListeners() {
+        if (isFinishing() || isDestroyed()) return;
         refreshLayout.setRefreshing(true);
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
 
-        executor.execute(() -> {
-            List<Complaint> list = new ArrayList<>();
-            boolean loaded = false;
-            boolean connected = false;
+        if (complaintsListener != null) complaintsListener.remove();
+        if (reportsListener != null) reportsListener.remove();
 
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    connected = true;
-                    // Load from BOTH dbo.Complaints and dbo.Reports using UNION ALL
-                    String query = "SELECT ComplaintId AS Id, ResidentEmail, ResidentName, Category, Subject, "
-                            + "Description, Status, SubmittedAt, OfficialRemarks, Location, 0 AS IsReport "
-                            + "FROM dbo.Complaints "
-                            + "UNION ALL "
-                            + "SELECT ReportId AS Id, ResidentEmail, ResidentName, Category, Subject, "
-                            + "Description, Status, SubmittedAt, OfficialRemarks, Location, 1 AS IsReport "
-                            + "FROM dbo.Reports "
-                            + "ORDER BY SubmittedAt DESC";
-
-                    try (PreparedStatement stmt = con.prepareStatement(query)) {
-                        try (ResultSet rs = stmt.executeQuery()) {
-                            SimpleDateFormat dateFormat = new SimpleDateFormat(
-                                    "MMM dd, yyyy hh:mm a", Locale.getDefault());
-
-                            while (rs.next()) {
-                                int id = rs.getInt("Id");
-                                String email = rs.getString("ResidentEmail");
-                                String name = rs.getString("ResidentName");
-                                String cat = rs.getString("Category");
-                                String sub = rs.getString("Subject");
-                                String desc = rs.getString("Description");
-                                String status = rs.getString("Status");
-                                Timestamp ts = rs.getTimestamp("SubmittedAt");
-                                String submittedAt = ts != null ? dateFormat.format(ts) : rs.getString("SubmittedAt");
-                                String remarks = rs.getString("OfficialRemarks");
-                                String loc = rs.getString("Location");
-                                boolean isReport = rs.getInt("IsReport") == 1;
-
-                                list.add(new Complaint(id, email, name, cat, sub, desc, status,
-                                        submittedAt, remarks, loc, isReport));
+        complaintsListener = db.collection("Complaints")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e(TAG, "Complaints listener error", error);
+                        return;
+                    }
+                    complaintsList.clear();
+                    if (snapshot != null) {
+                        for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                            Complaint c = doc.toObject(Complaint.class);
+                            if (c != null) {
+                                c.setReport(false);
+                                complaintsList.add(c);
                             }
-                            loaded = true;
                         }
                     }
-                } else {
-                    Log.e(TAG, "Cannot load complaints: connect_sql.getConnection() returned null.");
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to load complaints from SQL Server: " + e.getMessage(), e);
+                    combineAndDisplay();
+                });
+
+        reportsListener = db.collection("Reports")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e(TAG, "Reports listener error", error);
+                        return;
+                    }
+                    reportsList.clear();
+                    if (snapshot != null) {
+                        for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                            Complaint r = doc.toObject(Complaint.class);
+                            if (r != null) {
+                                r.setReport(true);
+                                reportsList.add(r);
+                            }
+                        }
+                    }
+                    combineAndDisplay();
+                });
+    }
+
+    private void combineAndDisplay() {
+        if (isFinishing() || isDestroyed()) return;
+        refreshLayout.setRefreshing(false);
+        List<Complaint> combinedList = new ArrayList<>();
+        combinedList.addAll(complaintsList);
+        combinedList.addAll(reportsList);
+
+        combinedList.sort((o1, o2) -> {
+            Timestamp t1 = o1.getSubmittedAtTimestamp();
+            Timestamp t2 = o2.getSubmittedAtTimestamp();
+            if (t1 != null && t2 != null) {
+                return t2.compareTo(t1);
             }
-
-            final List<Complaint> result = list;
-            final boolean success = loaded;
-            final boolean wasConnected = connected;
-
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                refreshLayout.setRefreshing(false);
-                adapter.submitList(result);
-                adapter.filterByStatus(currentFilter);
-                emptyView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
-                if (!success) {
-                    String msg = wasConnected
-                            ? "Could not load complaints from SQL Server. Please check connection."
-                            : "Cannot reach database. Check internet connection and Logcat (tag: " + TAG + ").";
-                    Toast.makeText(ComplaintsOfficialActivity.this, msg, Toast.LENGTH_SHORT).show();
-                }
-            });
+            return 0;
         });
+
+        adapter.submitList(combinedList);
+        adapter.filterByStatus(currentFilter);
+        emptyView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
     }
 
     private void showComplaintDetailDialog(Complaint complaint) {
@@ -214,7 +252,6 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         statusAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerStatus.setAdapter(statusAdapter);
 
-        // Preselect current status
         int selectedIndex = 0;
         for (int i = 0; i < STATUS_OPTIONS.length; i++) {
             if (STATUS_OPTIONS[i].equalsIgnoreCase(complaint.getStatus())) {
@@ -241,47 +278,28 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
     }
 
     private void updateComplaintStatus(Complaint complaint, String newStatus, String remarks) {
-        executor.execute(() -> {
-            boolean success = false;
+        String collectionName = complaint.isReport() ? "Reports" : "Complaints";
+        String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
 
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    // Update dbo.Reports or dbo.Complaints depending on whether it is a Report
-                    String updateSql = complaint.isReport()
-                            ? "UPDATE dbo.Reports SET Status = ?, OfficialRemarks = ? WHERE ReportId = ?"
-                            : "UPDATE dbo.Complaints SET Status = ?, OfficialRemarks = ? WHERE ComplaintId = ?";
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("Status", newStatus);
+        updates.put("OfficialRemarks", remarks);
+        updates.put("decidedBy", officialFullName);
+        updates.put("decidedAt", nowStr);
 
-                    try (PreparedStatement stmt = con.prepareStatement(updateSql)) {
-                        stmt.setString(1, newStatus);
-                        stmt.setString(2, remarks);
-                        stmt.setInt(3, complaint.getComplaintId());
-                        success = stmt.executeUpdate() > 0;
-                    }
-                } else {
-                    Log.e(TAG, "Cannot update status: connect_sql.getConnection() returned null.");
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to update complaint/report status in SQL Server: " + e.getMessage(), e);
-            }
-
-            final boolean updated = success;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (updated) {
+        FirebaseFirestore.getInstance().collection(collectionName)
+                .document(complaint.getId())
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(ComplaintsOfficialActivity.this,
                             R.string.complaints_status_updated, Toast.LENGTH_SHORT).show();
-                    loadComplaints();
-                } else {
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e(TAG, "Failed to update complaint status: " + e.getMessage(), e);
                     Toast.makeText(ComplaintsOfficialActivity.this,
                             R.string.complaints_status_update_error, Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdown();
+                });
     }
 }

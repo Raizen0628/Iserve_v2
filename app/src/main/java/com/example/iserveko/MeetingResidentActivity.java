@@ -3,8 +3,6 @@ package com.example.iserveko;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
@@ -22,29 +20,35 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.Query;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
-/** Lets residents request meetings and follow their request status. */
+/** Lets residents request meetings, review proposed reschedules, and follow their request status via Firestore. */
 public class MeetingResidentActivity extends AppCompatActivity {
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private DatabaseHelper database;
+    private FirebaseFirestore db;
     private MeetingAdapter adapter;
     private SwipeRefreshLayout refresh;
     private TextInputEditText purpose, notes;
     private TextView dateValue, timeValue, empty;
     private String selectedDate = "", selectedTime = "";
-    private String email;
+    private String email = "";
+    private String residentUid = "";
+    private String residentName = "Resident";
+    private String residentPhone = "";
+    private String residentAddress = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -55,9 +59,18 @@ public class MeetingResidentActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
-        database = new DatabaseHelper(this);
+
+        db = FirebaseFirestore.getInstance();
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser != null) {
+            residentUid = currentUser.getUid();
+        }
+
         email = getIntent().getStringExtra("EMAIL");
-        if (email == null) email = SessionManager.getEmail(this, "");
+        if (email == null || email.isEmpty()) {
+            email = SessionManager.getEmail(this, currentUser != null ? currentUser.getEmail() : "");
+        }
+
         findViewById(R.id.meetingBack).setOnClickListener(v -> finish());
         purpose = findViewById(R.id.meetingPurposeInput);
         notes = findViewById(R.id.meetingNotesInput);
@@ -66,14 +79,89 @@ public class MeetingResidentActivity extends AppCompatActivity {
         empty = findViewById(R.id.meetingEmpty);
         RecyclerView list = findViewById(R.id.meetingRequestsList);
         list.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new MeetingAdapter(false, null);
+        adapter = new MeetingAdapter(false, new MeetingAdapter.Listener() {
+            @Override public void onApprove(MeetingRequest request) {}
+            @Override public void onDecline(MeetingRequest request) {}
+            @Override public void onReschedule(MeetingRequest request) {}
+            @Override public void onResidentAccept(MeetingRequest request) { acceptRescheduleProposal(request); }
+            @Override public void onResidentDecline(MeetingRequest request) { declineRescheduleProposal(request); }
+        });
         list.setAdapter(adapter);
         refresh = findViewById(R.id.meetingRefresh);
         refresh.setOnRefreshListener(this::loadRequests);
         findViewById(R.id.meetingChooseDate).setOnClickListener(v -> chooseDate());
         findViewById(R.id.meetingChooseTime).setOnClickListener(v -> chooseTime());
         findViewById(R.id.meetingSubmit).setOnClickListener(v -> submitRequest());
+
+        loadUserProfile();
         loadRequests();
+    }
+
+    private void loadUserProfile() {
+        if (!residentUid.isEmpty()) {
+            db.collection("users").document(residentUid).get().addOnSuccessListener(doc -> {
+                if (doc.exists()) {
+                    String name = doc.getString("fullName");
+                    if (name == null || name.isEmpty()) name = doc.getString("first_name");
+                    if (name != null && !name.isEmpty()) residentName = name;
+
+                    String em = doc.getString("email");
+                    if (em != null && !em.isEmpty()) email = em;
+
+                    String phone = doc.getString("phone");
+                    residentPhone = phone != null ? phone : "";
+
+                    String addr = doc.getString("address");
+                    residentAddress = addr != null ? addr : "";
+                }
+            });
+        }
+    }
+
+    private void acceptRescheduleProposal(MeetingRequest request) {
+        if (request.getDocumentId() == null) return;
+        String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("status", "Approved");
+        updates.put("meetingDate", request.getProposedDate());
+        updates.put("meetingTime", request.getProposedTime());
+        updates.put("decidedBy", residentName);
+        updates.put("decidedAt", nowStr);
+
+        db.collection("meeting_requests").document(request.getDocumentId())
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Reschedule proposal accepted!", Toast.LENGTH_SHORT).show();
+                    loadRequests();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e("Firestore", "Accept reschedule failed", e);
+                    Toast.makeText(this, "Could not accept proposal.", Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    private void declineRescheduleProposal(MeetingRequest request) {
+        if (request.getDocumentId() == null) return;
+        String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("status", "Declined");
+        updates.put("decidedBy", residentName);
+        updates.put("decidedAt", nowStr);
+
+        db.collection("meeting_requests").document(request.getDocumentId())
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Reschedule proposal declined.", Toast.LENGTH_SHORT).show();
+                    loadRequests();
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e("Firestore", "Decline reschedule failed", e);
+                    Toast.makeText(this, "Could not decline proposal.", Toast.LENGTH_SHORT).show();
+                });
     }
 
     private void chooseDate() {
@@ -121,45 +209,31 @@ public class MeetingResidentActivity extends AppCompatActivity {
         String storedPurpose = note.isEmpty() ? title : title + "\n\n" + getString(R.string.meeting_notes_prefix, note);
         String requestDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().getTime());
         setSubmitting(true);
-        executor.execute(() -> {
-            boolean saved = false;
-            String residentName = "";
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement profile = con.prepareStatement(
-                            "SELECT first_name, last_name FROM users WHERE email = ?")) {
-                        profile.setString(1, email);
-                        try (ResultSet rs = profile.executeQuery()) {
-                            if (rs.next()) {
-                                residentName = joinName(rs.getString("first_name"), "", rs.getString("last_name"));
-                            }
-                        }
-                    } catch (Exception nameEx) {
-                        Log.w("MEETING_SUBMIT", "Could not fetch user profile name: " + nameEx.getMessage());
-                    }
-                    try (PreparedStatement insert = con.prepareStatement(
-                            "INSERT INTO meeting_requests (resident_email, resident_name, meeting_date, meeting_time, purpose, status, request_date, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
-                        insert.setString(1, email);
-                        insert.setString(2, residentName);
-                        insert.setString(3, selectedDate);
-                        insert.setString(4, selectedTime);
-                        insert.setString(5, storedPurpose);
-                        insert.setString(6, "Pending");
-                        insert.setString(7, requestDate);
-                        insert.setString(8, "");
-                        int affectedRows = insert.executeUpdate();
-                        Log.i("MEETING_SUBMIT", "SQL Server insert affected rows=" + affectedRows);
-                        saved = affectedRows > 0;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MEETING_SUBMIT", "SQL Server submission failed.", e);
-            }
-            final boolean result = saved;
-            main.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                setSubmitting(false);
-                if (result) {
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("residentEmail", email);
+        data.put("residentUid", residentUid);
+        data.put("residentName", residentName);
+        data.put("residentPhone", residentPhone);
+        data.put("residentAddress", residentAddress);
+        data.put("meetingDate", selectedDate);
+        data.put("meetingTime", selectedTime);
+        data.put("purpose", storedPurpose);
+        data.put("status", "Pending");
+        data.put("requestDate", requestDate);
+        data.put("remarks", "");
+        data.put("proposedDate", "");
+        data.put("proposedTime", "");
+        data.put("rescheduleCount", 0);
+        data.put("decidedBy", "");
+        data.put("decidedAt", "");
+        data.put("createdAt", FieldValue.serverTimestamp());
+
+        db.collection("meeting_requests")
+                .add(data)
+                .addOnSuccessListener(documentReference -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setSubmitting(false);
                     Toast.makeText(this, R.string.meeting_submit_success, Toast.LENGTH_SHORT).show();
                     purpose.setText("");
                     notes.setText("");
@@ -168,11 +242,13 @@ public class MeetingResidentActivity extends AppCompatActivity {
                     dateValue.setText(R.string.meeting_choose_date);
                     timeValue.setText(R.string.meeting_choose_time);
                     loadRequests();
-                } else {
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setSubmitting(false);
+                    Log.e("Firestore", "Meeting submission failed", e);
                     Toast.makeText(this, R.string.meeting_submit_error, Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+                });
     }
 
     private boolean selectedDateBeforeToday(Calendar selected) {
@@ -183,14 +259,6 @@ public class MeetingResidentActivity extends AppCompatActivity {
     }
 
     private String text(EditText edit) { return edit.getText() == null ? "" : edit.getText().toString().trim(); }
-    private String joinName(String first, String middle, String last) {
-        StringBuilder value = new StringBuilder();
-        for (String part : new String[]{first, middle, last}) if (part != null && !part.trim().isEmpty()) {
-            if (value.length() > 0) value.append(' ');
-            value.append(part.trim());
-        }
-        return value.toString();
-    }
 
     private void setSubmitting(boolean submitting) {
         Button button = findViewById(R.id.meetingSubmit);
@@ -200,41 +268,29 @@ public class MeetingResidentActivity extends AppCompatActivity {
 
     private void loadRequests() {
         refresh.setRefreshing(true);
-        executor.execute(() -> {
+        Query query = db.collection("meeting_requests");
+        if (!residentUid.isEmpty()) {
+            query = query.whereEqualTo("residentUid", residentUid);
+        } else {
+            query = query.whereEqualTo("residentEmail", email);
+        }
+
+        query.get().addOnSuccessListener(snapshot -> {
+            if (isFinishing() || isDestroyed()) return;
+            refresh.setRefreshing(false);
             List<MeetingRequest> requests = new ArrayList<>();
-            boolean cloud = false;
-            try (Connection con = connect_sql.getConnection();
-                 PreparedStatement query = con == null ? null : con.prepareStatement(
-                         "SELECT * FROM meeting_requests WHERE resident_email = ? ORDER BY id DESC")) {
-                if (query != null) {
-                    query.setString(1, email);
-                    try (ResultSet rs = query.executeQuery()) {
-                        while (rs.next()) requests.add(readMeeting(rs));
-                    }
-                    cloud = true;
-                }
-            } catch (Exception e) {
-                Log.w("MEETING_LOAD", "Cloud load failed; using local cache.", e);
+            for (QueryDocumentSnapshot doc : snapshot) {
+                MeetingRequest req = doc.toObject(MeetingRequest.class);
+                req.setDocumentId(doc.getId());
+                requests.add(req);
             }
-            if (!cloud) requests = database.getMeetingRequestsForResident(email);
-            List<MeetingRequest> result = requests;
-            main.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                refresh.setRefreshing(false);
-                adapter.submitList(result);
-                empty.setVisibility(result.isEmpty() ? View.VISIBLE : View.GONE);
-            });
+            adapter.submitList(requests);
+            empty.setVisibility(requests.isEmpty() ? View.VISIBLE : View.GONE);
+        }).addOnFailureListener(e -> {
+            if (isFinishing() || isDestroyed()) return;
+            refresh.setRefreshing(false);
+            Log.e("Firestore", "Failed to load meeting requests", e);
+            Toast.makeText(this, "Could not load meeting requests.", Toast.LENGTH_SHORT).show();
         });
-    }
-
-    private MeetingRequest readMeeting(ResultSet rs) throws Exception {
-        return new MeetingRequest(rs.getInt("id"), rs.getString("resident_email"), rs.getString("resident_name"),
-                rs.getString("meeting_date"), rs.getString("meeting_time"), rs.getString("purpose"),
-                rs.getString("status"), rs.getString("request_date"), rs.getString("remarks"));
-    }
-
-    @Override protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdown();
     }
 }

@@ -31,7 +31,7 @@
                 android:contentDescription="@string/back_label"
                 android:rotation="180"
                 android:src="@drawable/ic_arrow_next"
-                app:tint="#F44336" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -45,7 +45,7 @@
                     android:layout_height="wrap_content"
                     android:text="Services &amp; Hotlines"
                     android:textAppearance="@style/TextAppearance.Material3.HeadlineMedium"
-                    android:textColor="@color/black"
+                    android:textColor="?attr/colorOnSurface"
                     android:textStyle="bold" />
 
                 <TextView
@@ -78,10 +78,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="#FFEBEE"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="2dp"
-                app:strokeColor="#FFCDD2"
+                app:strokeColor="?attr/colorOutline"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -94,7 +94,7 @@
                     <com.google.android.material.card.MaterialCardView
                         android:layout_width="48dp"
                         android:layout_height="48dp"
-                        app:cardBackgroundColor="#F44336"
+                        app:cardBackgroundColor="?attr/colorPrimary"
                         app:cardCornerRadius="24dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
@@ -104,7 +104,7 @@
                             android:layout_height="24dp"
                             android:layout_gravity="center"
                             android:src="@drawable/ic_emergency_call"
-                            app:tint="@color/white"
+                            app:tint="?attr/colorOnPrimary"
                             tools:ignore="ContentDescription" />
                     </com.google.android.material.card.MaterialCardView>
 
@@ -120,7 +120,7 @@
                             android:layout_height="wrap_content"
                             android:text="24/7 Emergency Assistance"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="#D32F2F"
+                            android:textColor="?attr/colorPrimary"
                             android:textStyle="bold" />
 
                         <TextView
@@ -129,7 +129,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Tap any hotline below to dial directly for immediate medical, fire, or police emergency."
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                            android:textColor="#B71C1C" />
+                            android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -141,7 +141,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="Barangay Services"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="@color/black"
+                android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />
 
             <com.google.android.material.card.MaterialCardView
@@ -153,10 +153,10 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
-                app:cardBackgroundColor="@color/white"
+                app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="3dp"
-                app:strokeColor="#E0E0E0"
+                app:strokeColor="?attr/colorOutline"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -169,7 +169,7 @@
                     <com.google.android.material.card.MaterialCardView
                         android:layout_width="46dp"
                         android:layout_height="46dp"
-                        app:cardBackgroundColor="#FFF3E0"
+                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
                         app:cardCornerRadius="23dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
@@ -194,7 +194,7 @@
                             android:layout_height="wrap_content"
                             android:text="Schedule Meeting Request"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="@color/black"
+                            android:textColor="?attr/colorOnSurface"
                             android:textStyle="bold" />
 
                         <TextView
@@ -210,7 +210,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_arrow_next"
-                        app:tint="#F44336"
+                        app:tint="?attr/colorPrimary"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -222,7 +222,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="Emergency Directory"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="@color/black"
+                android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />
 
             <androidx.recyclerview.widget.RecyclerView
@@ -248,7 +248,7 @@
         app:itemIconTint="@color/nav_item_color"
         app:itemPaddingBottom="4dp"
         app:itemPaddingTop="4dp"
-        app:itemRippleColor="#33F44336"
+        app:itemRippleColor="?attr/colorControlHighlight"
         app:itemTextAppearanceActive="@style/BottomNavText"
         app:itemTextAppearanceInactive="@style/BottomNavText"
         app:itemTextColor="@color/nav_item_color"

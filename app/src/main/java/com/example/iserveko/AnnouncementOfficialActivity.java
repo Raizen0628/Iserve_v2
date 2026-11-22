@@ -6,8 +6,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -30,29 +28,27 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.PreparedStatement;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 public class AnnouncementOfficialActivity extends AppCompatActivity {
 
-    private DatabaseHelper databaseHelper;
     private RecyclerView recyclerView;
     private AnnouncementAdapter adapter;
     private String draftEventDate = "";
     private String draftEventTime = "";
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private ListenerRegistration listenerRegistration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,11 +64,8 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
             return insets;
         });
 
-        databaseHelper = new DatabaseHelper(this);
         recyclerView = findViewById(R.id.recyclerViewAnnouncements);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-
-        loadAnnouncements();
 
         findViewById(R.id.btnCreateAnnouncement).setOnClickListener(v -> showCreateDialog(null));
 
@@ -115,43 +108,49 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
         }
     }
 
-    private void loadAnnouncements() {
-        String query = "SELECT * FROM announcements ORDER BY is_pinned DESC, id DESC";
-        connect_sql.executeQueryAsync(query, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    List<Announcement> list = new ArrayList<>();
-                    while (rs != null && rs.next()) {
-                        int id = rs.getInt("id");
-                        String title = rs.getString("title");
-                        String desc = rs.getString("description");
-                        String date = rs.getString("date");
-                        boolean isPinned = rs.getInt("is_pinned") == 1;
-                        String eventDate = rs.getString("event_date");
-                        String eventTime = rs.getString("event_time");
-                        list.add(new Announcement(id, title, desc, date, isPinned, eventDate, eventTime));
+    @Override
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListener();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+            listenerRegistration = null;
+        }
+    }
+
+    private void startRealtimeListener() {
+        if (isFinishing() || isDestroyed()) return;
+        if (listenerRegistration != null) listenerRegistration.remove();
+
+        listenerRegistration = FirebaseFirestore.getInstance().collection("announcements")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e("Firestore", "Announcements official listener error", error);
+                        return;
                     }
+                    List<Announcement> list = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (QueryDocumentSnapshot doc : snapshot) {
+                            Announcement ann = doc.toObject(Announcement.class);
+                            ann.setDocumentId(doc.getId());
+                            list.add(ann);
+                        }
+                    }
+                    list.sort((a, b) -> {
+                        if (a.isPinned() != b.isPinned()) {
+                            return Boolean.compare(b.isPinned(), a.isPinned());
+                        }
+                        return b.getDocumentId().compareTo(a.getDocumentId());
+                    });
 
                     bindAdapter(list, true);
-                    return;
-                } catch (SQLException e) {
-                    Log.e("MSSQL_LOAD_ERROR", "Could not read server announcements.", e);
-                }
-                bindAdapter(databaseHelper.getAllAnnouncements(), false);
-                Toast.makeText(AnnouncementOfficialActivity.this,
-                        "Showing cached announcements. Editing is unavailable until SQL Server reconnects.",
-                        Toast.LENGTH_LONG).show();
-            }
-
-            @Override
-            public void onError(Exception e) {
-                bindAdapter(databaseHelper.getAllAnnouncements(), false);
-                Toast.makeText(AnnouncementOfficialActivity.this,
-                        "Showing cached announcements. Editing is unavailable until SQL Server reconnects.",
-                        Toast.LENGTH_LONG).show();
-            }
-        });
+                });
     }
 
     private void bindAdapter(List<Announcement> list, boolean canEdit) {
@@ -172,7 +171,6 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
         recyclerView.setAdapter(adapter);
     }
 
-    // Builds and shows a full-screen dialog around the given view
     private AlertDialog showFullScreenDialog(View dialogView) {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(dialogView)
@@ -180,7 +178,6 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
 
         dialog.show();
 
-        // Must be called AFTER show()
         Window window = dialog.getWindow();
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -224,51 +221,33 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
             String dateStr = new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(new Date());
 
             btnPost.setEnabled(false);
-            addAnnouncementToMSSQL(title, desc, dateStr, isPinned, draftEventDate, draftEventTime,
-                    dialog, btnPost);
+            addAnnouncementToFirestore(title, desc, dateStr, isPinned, draftEventDate, draftEventTime, dialog, btnPost);
         });
     }
 
-    private void addAnnouncementToMSSQL(String title, String desc, String dateStr, boolean isPinned,
-                                        String eventDate, String eventTime, AlertDialog dialog, Button submitButton) {
-        ioExecutor.execute(() -> {
-            boolean saved = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement alter1 = con.prepareStatement("IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'announcements' AND COLUMN_NAME = 'event_date') ALTER TABLE announcements ADD event_date VARCHAR(50) NULL")) {
-                        alter1.executeUpdate();
-                    } catch (Exception ignored) {}
-                    try (PreparedStatement alter2 = con.prepareStatement("IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'announcements' AND COLUMN_NAME = 'event_time') ALTER TABLE announcements ADD event_time VARCHAR(50) NULL")) {
-                        alter2.executeUpdate();
-                    } catch (Exception ignored) {}
+    private void addAnnouncementToFirestore(String title, String desc, String dateStr, boolean isPinned,
+                                          String eventDate, String eventTime, AlertDialog dialog, Button submitButton) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("title", title);
+        data.put("description", desc);
+        data.put("date", dateStr);
+        data.put("isPinned", isPinned);
+        data.put("eventDate", eventDate != null ? eventDate : "");
+        data.put("eventTime", eventTime != null ? eventTime : "");
+        data.put("createdAt", FieldValue.serverTimestamp());
 
-                    try (PreparedStatement stmt = con.prepareStatement(
-                            "INSERT INTO announcements (title, description, date, is_pinned, event_date, event_time) VALUES (?, ?, ?, ?, ?, ?)")) {
-                        stmt.setString(1, title);
-                        stmt.setString(2, desc);
-                        stmt.setString(3, dateStr);
-                        stmt.setBoolean(4, isPinned);
-                        setEventDate(stmt, 5, eventDate);
-                        setEventTime(stmt, 6, eventTime);
-                        saved = stmt.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_ADD_ANN_ERROR", "Announcement insert failed.", e);
-            }
-            final boolean savedOnServer = saved;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (savedOnServer) {
+        FirestoreHelper.addDocument("announcements", data,
+                docRef -> {
+                    if (isFinishing() || isDestroyed()) return;
                     dialog.dismiss();
                     Toast.makeText(this, "Announcement posted!", Toast.LENGTH_SHORT).show();
-                    loadAnnouncements();
-                } else {
+                },
+                e -> {
+                    if (isFinishing() || isDestroyed()) return;
                     submitButton.setEnabled(true);
-                    Toast.makeText(this, "Could not post announcement to SQL Server.", Toast.LENGTH_LONG).show();
-                }
-            });
-        });
+                    Log.e("Firestore", "Failed to add announcement", e);
+                    Toast.makeText(this, "Could not post announcement.", Toast.LENGTH_LONG).show();
+                });
     }
 
     private void showEditDialog(Announcement announcement) {
@@ -306,44 +285,33 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
             }
 
             btnPost.setEnabled(false);
-            updateAnnouncementOnMSSQL(announcement.getId(), title, desc, isPinned,
+            updateAnnouncementOnFirestore(announcement.getDocumentId(), title, desc, isPinned,
                     draftEventDate, draftEventTime, dialog, btnPost);
         });
     }
 
-    private void updateAnnouncementOnMSSQL(int id, String title, String desc, boolean isPinned,
-                                           String eventDate, String eventTime, AlertDialog dialog, Button submitButton) {
-        ioExecutor.execute(() -> {
-            boolean updated = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement stmt = con.prepareStatement(
-                            "UPDATE announcements SET title = ?, description = ?, is_pinned = ?, event_date = ?, event_time = ? WHERE id = ?")) {
-                        stmt.setString(1, title);
-                        stmt.setString(2, desc);
-                        stmt.setBoolean(3, isPinned);
-                        setEventDate(stmt, 4, eventDate);
-                        setEventTime(stmt, 5, eventTime);
-                        stmt.setInt(6, id);
-                        updated = stmt.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_UPDATE_ANN_ERROR", "Announcement update failed.", e);
-            }
-            final boolean updatedOnServer = updated;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (updatedOnServer) {
+    private void updateAnnouncementOnFirestore(String documentId, String title, String desc, boolean isPinned,
+                                              String eventDate, String eventTime, AlertDialog dialog, Button submitButton) {
+        if (documentId == null) return;
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("title", title);
+        updates.put("description", desc);
+        updates.put("isPinned", isPinned);
+        updates.put("eventDate", eventDate != null ? eventDate : "");
+        updates.put("eventTime", eventTime != null ? eventTime : "");
+
+        FirestoreHelper.updateDocument("announcements", documentId, updates,
+                aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
                     dialog.dismiss();
                     Toast.makeText(this, "Announcement updated!", Toast.LENGTH_SHORT).show();
-                    loadAnnouncements();
-                } else {
+                },
+                e -> {
+                    if (isFinishing() || isDestroyed()) return;
                     submitButton.setEnabled(true);
-                    Toast.makeText(this, "Could not update announcement on SQL Server.", Toast.LENGTH_LONG).show();
-                }
-            });
-        });
+                    Log.e("Firestore", "Failed to update announcement", e);
+                    Toast.makeText(this, "Could not update announcement.", Toast.LENGTH_LONG).show();
+                });
     }
 
     private void bindEventPickers(View dialogView, String initialDate, String initialTime) {
@@ -397,57 +365,28 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
         }
     }
 
-    private void setEventDate(PreparedStatement statement, int index, String value) throws SQLException {
-        if (value == null || value.isEmpty()) statement.setNull(index, java.sql.Types.VARCHAR);
-        else statement.setString(index, value);
-    }
-
-    private void setEventTime(PreparedStatement statement, int index, String value) throws SQLException {
-        if (value == null || value.isEmpty()) statement.setNull(index, java.sql.Types.VARCHAR);
-        else statement.setString(index, value);
-    }
-
     private void showDeleteConfirmationDialog(Announcement announcement) {
         new AlertDialog.Builder(this)
                 .setTitle("Delete Announcement")
                 .setMessage("Are you sure you want to delete \"" + announcement.getTitle() + "\"?")
                 .setPositiveButton("Delete", (dialog, which) -> {
-                    deleteAnnouncementFromMSSQL(announcement.getId());
+                    deleteAnnouncementFromFirestore(announcement.getDocumentId());
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void deleteAnnouncementFromMSSQL(int id) {
-        ioExecutor.execute(() -> {
-            boolean deleted = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement stmt = con.prepareStatement(
-                            "DELETE FROM announcements WHERE id = ?")) {
-                        stmt.setInt(1, id);
-                        deleted = stmt.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("MSSQL_DELETE_ANN_ERROR", "Announcement delete failed.", e);
-            }
-            final boolean deletedOnServer = deleted;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (deletedOnServer) {
+    private void deleteAnnouncementFromFirestore(String documentId) {
+        if (documentId == null) return;
+        FirestoreHelper.deleteDocument("announcements", documentId,
+                aVoid -> {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Announcement deleted!", Toast.LENGTH_SHORT).show();
-                    loadAnnouncements();
-                } else {
-                    Toast.makeText(this, "Could not delete announcement on SQL Server.", Toast.LENGTH_LONG).show();
-                }
-            });
-        });
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        ioExecutor.shutdown();
+                },
+                e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e("Firestore", "Failed to delete announcement", e);
+                    Toast.makeText(this, "Could not delete announcement.", Toast.LENGTH_SHORT).show();
+                });
     }
 }

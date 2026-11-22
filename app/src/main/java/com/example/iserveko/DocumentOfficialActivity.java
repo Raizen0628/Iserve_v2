@@ -2,8 +2,6 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -20,15 +18,13 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.chip.ChipGroup;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 public class DocumentOfficialActivity extends AppCompatActivity {
 
@@ -43,10 +39,7 @@ public class DocumentOfficialActivity extends AppCompatActivity {
     private ChipGroup chipGroupDocStatus;
 
     private String currentSelectedStatus = STATUS_ALL;
-
-    // One reusable background thread and main-thread handler (instead of creating new ones per update)
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private ListenerRegistration listenerRegistration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,21 +61,21 @@ public class DocumentOfficialActivity extends AppCompatActivity {
 
         setupChipFilter();
         setupBottomNavigation();
-
-        // No loadDocumentRequests() here: onResume() runs right after onCreate()
-        // and already loads the list, so calling it here would query twice.
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        loadDocumentRequests();
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListener();
     }
 
     @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdown();
+    protected void onStop() {
+        super.onStop();
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+            listenerRegistration = null;
+        }
     }
 
     // ---------------------------------------------------------------- UI setup
@@ -140,47 +133,23 @@ public class DocumentOfficialActivity extends AppCompatActivity {
 
     // ------------------------------------------------------------ Data loading
 
-    private void loadDocumentRequests() {
-        String reqQuery = "SELECT * FROM document_requests ORDER BY id DESC";
-        connect_sql.executeQueryAsync(reqQuery, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                if (isFinishing() || isDestroyed()) return;
-                try {
+    private void startRealtimeListener() {
+        listenerRegistration = FirestoreHelper.addRealtimeListener("document_requests",
+                snapshot -> {
+                    if (isFinishing() || isDestroyed()) return;
                     List<DocumentRequest> list = new ArrayList<>();
-                    while (rs != null && rs.next()) {
-                        list.add(new DocumentRequest(
-                                rs.getInt("id"),
-                                rs.getString("resident_email"),
-                                rs.getString("full_name"),
-                                rs.getString("document_type"),
-                                rs.getString("address"),
-                                rs.getString("contact_number"),
-                                rs.getString("purpose"),
-                                rs.getString("specific_details"),
-                                rs.getString("status"),
-                                rs.getString("request_date"),
-                                rs.getString("remarks")));
+                    for (QueryDocumentSnapshot doc : snapshot) {
+                        DocumentRequest req = doc.toObject(DocumentRequest.class);
+                        req.setDocumentId(doc.getId());
+                        list.add(req);
                     }
                     bindAdapter(list);
-                    return;
-                } catch (SQLException e) {
-                    Log.e("DOC_REQ_LOAD_ERR", "Could not parse server document requests.", e);
-                }
-                bindAdapter(new ArrayList<>());
-                Toast.makeText(DocumentOfficialActivity.this,
-                        "Could not load document requests from SQL Server.", Toast.LENGTH_LONG).show();
-            }
-
-            @Override
-            public void onError(Exception e) {
-                if (isFinishing() || isDestroyed()) return;
-                Log.e("DOC_REQ_LOAD_ERR", "Could not load server document requests.", e);
-                bindAdapter(new ArrayList<>());
-                Toast.makeText(DocumentOfficialActivity.this,
-                        "Connect to SQL Server to review document requests.", Toast.LENGTH_LONG).show();
-            }
-        });
+                },
+                e -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Log.e("Firestore", "Failed to load document requests", e);
+                    Toast.makeText(this, "Failed to load document requests.", Toast.LENGTH_SHORT).show();
+                });
     }
 
     private void bindAdapter(List<DocumentRequest> list) {
@@ -216,7 +185,7 @@ public class DocumentOfficialActivity extends AppCompatActivity {
                 .setTitle("Approve Document Request")
                 .setMessage("Approve " + request.getDocumentType() + " for " + request.getFullName() + "?")
                 .setPositiveButton("Approve", (dialog, which) ->
-                        applyStatus(request, STATUS_APPROVED, "Approved by Official"))
+                        applyStatus(request.getDocumentId(), STATUS_APPROVED, "Approved by Official"))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -233,7 +202,7 @@ public class DocumentOfficialActivity extends AppCompatActivity {
                 .setPositiveButton("Decline", (dialog, which) -> {
                     String remarks = inputRemarks.getText().toString().trim();
                     if (remarks.isEmpty()) remarks = "Declined by Official";
-                    applyStatus(request, STATUS_DECLINED, remarks);
+                    applyStatus(request.getDocumentId(), STATUS_DECLINED, remarks);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -251,7 +220,7 @@ public class DocumentOfficialActivity extends AppCompatActivity {
                 .setPositiveButton("Set Ready for Pickup", (dialog, which) -> {
                     String remarks = inputInstructions.getText().toString().trim();
                     if (remarks.isEmpty()) remarks = "Ready for pickup at Barangay Hall";
-                    applyStatus(request, STATUS_READY, remarks);
+                    applyStatus(request.getDocumentId(), STATUS_READY, remarks);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -261,78 +230,35 @@ public class DocumentOfficialActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("Delete Document Request")
                 .setMessage("Are you sure you want to delete the document request (" + request.getDocumentType() + ") for " + request.getFullName() + "?")
-                .setPositiveButton("Delete", (dialog, which) -> deleteDocumentRequestFromMSSQL(request))
+                .setPositiveButton("Delete", (dialog, which) -> deleteDocumentRequest(request.getDocumentId()))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void deleteDocumentRequestFromMSSQL(DocumentRequest request) {
-        executor.execute(() -> {
-            boolean success = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "DELETE FROM document_requests WHERE id = ?")) {
-                        ps.setInt(1, request.getId());
-                        success = ps.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("DOC_DELETE_MSSQL_ERR", "Document request delete failed.", e);
-            }
-
-            final boolean deleted = success;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                String message = deleted
-                        ? "Document request deleted!"
-                        : "Could not delete document request from SQL Server.";
-                Toast.makeText(DocumentOfficialActivity.this, message, Toast.LENGTH_SHORT).show();
-                loadDocumentRequests();
-            });
-        });
+    private void deleteDocumentRequest(String documentId) {
+        FirestoreHelper.deleteDocument("document_requests", documentId,
+                v -> Toast.makeText(this, "Document request deleted!", Toast.LENGTH_SHORT).show(),
+                e -> {
+                    Log.e("Firestore", "Failed to delete document request", e);
+                    Toast.makeText(this, "Could not delete document request.", Toast.LENGTH_SHORT).show();
+                });
     }
 
-    private void applyStatus(DocumentRequest request, String status, String remarks) {
-        updateStatusOnMSSQL(request.getId(), status, remarks);
-    }
+    private void applyStatus(String documentId, String status, String remarks) {
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("status", status);
+        updates.put("remarks", remarks);
 
-    private void updateStatusOnMSSQL(int id, String status, String remarks) {
-        executor.execute(() -> {
-            boolean success = false;
-            try (Connection con = connect_sql.getConnection()) {
-                if (con != null) {
-                    try (PreparedStatement ps = con.prepareStatement(
-                            "UPDATE document_requests SET status = ?, remarks = ? WHERE id = ? "
-                                    + "AND ((status = 'Pending' AND ? IN ('Approved', 'Declined', 'Ready for Pickup')) "
-                                    + "OR (status = 'Approved' AND ? IN ('Declined', 'Ready for Pickup')))")) {
-                        ps.setString(1, status);
-                        ps.setString(2, remarks);
-                        ps.setInt(3, id);
-                        ps.setString(4, status);
-                        ps.setString(5, status);
-                        success = ps.executeUpdate() == 1;
-                    }
-                }
-            } catch (Exception e) {
-                Log.e("DOC_STATUS_MSSQL_ERR", "Document request status update failed.", e);
-            }
-
-            final boolean updated = success;
-            mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                String message = updated
-                        ? "Status updated to " + status + "!"
-                        : "Could not update the request. It may have changed or SQL Server may be unavailable.";
-                Toast.makeText(DocumentOfficialActivity.this, message, Toast.LENGTH_SHORT).show();
-                loadDocumentRequests();
-            });
-        });
+        FirestoreHelper.updateDocument("document_requests", documentId, updates,
+                v -> Toast.makeText(this, "Status updated to " + status + "!", Toast.LENGTH_SHORT).show(),
+                e -> {
+                    Log.e("Firestore", "Failed to update document request status", e);
+                    Toast.makeText(this, "Could not update the request status.", Toast.LENGTH_SHORT).show();
+                });
     }
 
     // ----------------------------------------------------------------- Helpers
 
-    // Adds side padding so the EditText doesn't touch the dialog edges
     private FrameLayout wrapWithPadding(EditText editText) {
         int pad = dpToPx(20);
         FrameLayout container = new FrameLayout(this);

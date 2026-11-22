@@ -32,7 +32,7 @@
                 android:padding="8dp"
                 android:rotation="180"
                 app:srcCompat="@drawable/ic_arrow_next"
-                app:tint="#F44336" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -47,7 +47,7 @@
                     android:layout_height="wrap_content"
                     android:text="Borrow Tables &amp; Chairs"
                     android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                    android:textColor="@color/black"
+                    android:textColor="?attr/colorOnSurface"
                     android:textStyle="bold" />
 
                 <TextView
@@ -75,14 +75,14 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="12dp"
-            app:cardBackgroundColor="#F44336"
+            app:cardBackgroundColor="?attr/colorPrimary"
             app:cardCornerRadius="20dp"
             app:strokeWidth="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#F44336"
+                android:background="?attr/colorPrimary"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -98,7 +98,7 @@
                         android:layout_height="wrap_content"
                         android:text="Barangay Inventory Stock"
                         android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
-                        android:textColor="#E0FFFFFF" />
+                        android:textColor="?attr/colorOnPrimary" />
 
                     <TextView
                         android:id="@+id/txtInventoryStatus"
@@ -107,7 +107,7 @@
                         android:layout_marginTop="4dp"
                         android:text=" 20 Tables  |   150 Chairs Available"
                         android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-                        android:textColor="@color/white"
+                        android:textColor="?attr/colorOnPrimary"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -135,9 +135,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
-                android:backgroundTint="#F44336"
+                android:backgroundTint="?attr/colorPrimary"
                 android:text="+ New Request"
-                android:textColor="@color/white"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="12sp" />
         </RelativeLayout>
 
@@ -155,12 +155,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="@color/white"
+        android:background="?attr/colorSurface"
         app:elevation="8dp"
         app:itemIconTint="@color/nav_item_color"
         app:itemPaddingBottom="4dp"
         app:itemPaddingTop="4dp"
-        app:itemRippleColor="#33F44336"
+        app:itemRippleColor="?attr/colorControlHighlight"
         app:itemTextAppearanceActive="@style/BottomNavText"
         app:itemTextAppearanceInactive="@style/BottomNavText"
         app:itemTextColor="@color/nav_item_color"

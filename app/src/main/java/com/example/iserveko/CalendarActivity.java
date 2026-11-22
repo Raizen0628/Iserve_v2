@@ -2,8 +2,6 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -21,10 +19,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -32,13 +29,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-/** Shows announcements and approved meetings in a selectable month calendar. */
+/** Shows announcements and approved meetings in a selectable month calendar using Firestore. */
 public class CalendarActivity extends AppCompatActivity {
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
     private final List<CalendarEvent> allEvents = new ArrayList<>();
     private final Map<String, List<CalendarEvent>> eventsByDate = new HashMap<>();
     private Calendar month;
@@ -182,76 +175,54 @@ public class CalendarActivity extends AppCompatActivity {
     }
 
     private void loadEvents() {
-        executor.execute(() -> {
-            List<CalendarEvent> loaded = new ArrayList<>();
-            boolean cloudLoaded = false;
-            try (Connection connection = connect_sql.getConnection()) {
-                if (connection != null) {
-                    try (PreparedStatement announcements = connection.prepareStatement(
-                            "SELECT id, title, description, event_date, event_time FROM announcements WHERE event_date IS NOT NULL")) {
-                        try (ResultSet rows = announcements.executeQuery()) {
-                            while (rows.next()) {
-                                String date = rows.getString("event_date");
-                                if (date != null && !date.trim().isEmpty()) {
-                                    loaded.add(new CalendarEvent(rows.getInt("id"), rows.getString("title"),
-                                            rows.getString("description"), normalizeDate(date),
-                                            rows.getString("event_time"), CalendarEvent.TYPE_ANNOUNCEMENT, ""));
-                                }
-                            }
-                        }
-                    }
-                    try (PreparedStatement meetings = connection.prepareStatement(
-                            "SELECT id, resident_name, purpose, meeting_date, meeting_time FROM meeting_requests WHERE status = ? ORDER BY meeting_date, meeting_time")) {
-                        meetings.setString(1, "Approved");
-                        try (ResultSet rows = meetings.executeQuery()) {
-                            while (rows.next()) {
-                                String date = rows.getString("meeting_date");
-                                if (date != null && !date.trim().isEmpty()) {
-                                    String name = rows.getString("resident_name");
-                                    String purpose = rows.getString("purpose");
-                                    String title = purpose == null || purpose.trim().isEmpty()
-                                            ? getString(R.string.calendar_type_meeting) : purpose;
-                                    loaded.add(new CalendarEvent(rows.getInt("id"), title, "",
-                                            normalizeDate(date), rows.getString("meeting_time"),
-                                            CalendarEvent.TYPE_MEETING, name == null ? "" : name));
-                                }
-                            }
-                        }
-                    }
-                    cloudLoaded = true;
-                }
-            } catch (Exception e) {
-                Log.w("CALENDAR_LOAD", "Cloud calendar load failed; showing cached announcements only.", e);
-            }
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+        List<CalendarEvent> loaded = new ArrayList<>();
 
-            if (!cloudLoaded) {
-                DatabaseHelper database = new DatabaseHelper(getApplicationContext());
-                for (Announcement announcement : database.getAllAnnouncements()) {
-                    String date = announcement.getEventDate();
-                    if (date != null && !date.trim().isEmpty()) {
-                        loaded.add(new CalendarEvent(announcement.getId(), announcement.getTitle(),
-                                announcement.getDescription(), normalizeDate(date), announcement.getEventTime(),
-                                CalendarEvent.TYPE_ANNOUNCEMENT, ""));
-                    }
+        db.collection("announcements").get().addOnSuccessListener(annSnapshot -> {
+            for (QueryDocumentSnapshot doc : annSnapshot) {
+                Announcement ann = doc.toObject(Announcement.class);
+                String date = ann.getEventDate();
+                if (date != null && !date.trim().isEmpty()) {
+                    loaded.add(new CalendarEvent(ann.getId(), ann.getTitle(),
+                            ann.getDescription(), normalizeDate(date), ann.getEventTime(),
+                            CalendarEvent.TYPE_ANNOUNCEMENT, ""));
                 }
             }
 
-            main.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                allEvents.clear();
-                allEvents.addAll(loaded);
-                eventsByDate.clear();
-                for (CalendarEvent event : allEvents) {
-                    List<CalendarEvent> dayEvents = eventsByDate.get(event.getDate());
-                    if (dayEvents == null) {
-                        dayEvents = new ArrayList<>();
-                        eventsByDate.put(event.getDate(), dayEvents);
-                    }
-                    dayEvents.add(event);
-                }
-                renderCalendar();
-            });
-        });
+            db.collection("meeting_requests")
+                    .whereEqualTo("status", "Approved")
+                    .get()
+                    .addOnSuccessListener(meetSnapshot -> {
+                        for (QueryDocumentSnapshot doc : meetSnapshot) {
+                            MeetingRequest meet = doc.toObject(MeetingRequest.class);
+                            String date = meet.getMeetingDate();
+                            if (date != null && !date.trim().isEmpty()) {
+                                String name = meet.getResidentName();
+                                String purpose = meet.getPurpose();
+                                String title = purpose == null || purpose.trim().isEmpty()
+                                        ? getString(R.string.calendar_type_meeting) : purpose;
+                                loaded.add(new CalendarEvent(meet.getId(), title, "",
+                                        normalizeDate(date), meet.getMeetingTime(),
+                                        CalendarEvent.TYPE_MEETING, name == null ? "" : name));
+                            }
+                        }
+
+                        if (isFinishing() || isDestroyed()) return;
+                        allEvents.clear();
+                        allEvents.addAll(loaded);
+                        eventsByDate.clear();
+                        for (CalendarEvent event : allEvents) {
+                            List<CalendarEvent> dayEvents = eventsByDate.get(event.getDate());
+                            if (dayEvents == null) {
+                                dayEvents = new ArrayList<>();
+                                eventsByDate.put(event.getDate(), dayEvents);
+                            }
+                            dayEvents.add(event);
+                        }
+                        renderCalendar();
+                    })
+                    .addOnFailureListener(e -> Log.e("Firestore", "Failed to load calendar meetings", e));
+        }).addOnFailureListener(e -> Log.e("Firestore", "Failed to load calendar announcements", e));
     }
 
     private void showEventDetails(CalendarEvent event) {
@@ -291,10 +262,5 @@ public class CalendarActivity extends AppCompatActivity {
     private boolean isSameDay(Calendar first, Calendar second) {
         return first.get(Calendar.YEAR) == second.get(Calendar.YEAR)
                 && first.get(Calendar.DAY_OF_YEAR) == second.get(Calendar.DAY_OF_YEAR);
-    }
-
-    @Override protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdown();
     }
 }

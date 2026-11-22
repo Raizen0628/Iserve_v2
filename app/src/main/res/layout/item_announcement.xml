@@ -12,7 +12,7 @@
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="22dp"
     app:cardElevation="4dp"
     app:strokeWidth="0dp">
@@ -35,7 +35,7 @@
                 android:id="@+id/iconContainer"
                 android:layout_width="46dp"
                 android:layout_height="46dp"
-                app:cardBackgroundColor="#FFEBEE"
+                app:cardBackgroundColor="?attr/colorSurfaceVariant"
                 app:cardCornerRadius="23dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -66,7 +66,7 @@
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
                     android:text="📌 PINNED"
-                    android:textColor="#F44336"
+                    android:textColor="?attr/colorPrimary"
                     android:textSize="10sp"
                     android:textStyle="bold"
                     android:visibility="gone"
@@ -80,7 +80,7 @@
                     android:maxLines="2"
                     android:textAlignment="viewStart"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="@color/black"
+                    android:textColor="?attr/colorOnSurface"
                     android:textStyle="bold"
                     tools:text="Barangay Clean-up Drive" />
 
@@ -110,7 +110,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="10dp"
                     android:src="@android:drawable/ic_menu_edit"
-                    app:tint="#F44336"
+                    app:tint="?attr/colorPrimary"
                     tools:ignore="ContentDescription" />
 
                 <ImageView
@@ -120,7 +120,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="10dp"
                     android:src="@drawable/delete"
-                    app:tint="#F44336"
+                    app:tint="?attr/colorPrimary"
                     tools:ignore="ContentDescription" />
             </LinearLayout>
         </LinearLayout>
@@ -130,7 +130,7 @@
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="12dp"
-            android:background="#14000000" />
+            android:background="?attr/colorOutline" />
 
         <!-- Description -->
         <TextView

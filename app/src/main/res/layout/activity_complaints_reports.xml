@@ -25,7 +25,7 @@
             android:rotation="180"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_next"
-            app:tint="#F44336" />
+            app:tint="?attr/colorPrimary" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -61,7 +61,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="16dp"
                     android:layout_marginTop="8dp"
-                    app:cardBackgroundColor="@color/white"
+                    app:cardBackgroundColor="?attr/colorSurface"
                     app:cardCornerRadius="16dp"
                     app:strokeColor="@color/light_grey_stroke"
                     app:strokeWidth="1dp">
@@ -75,7 +75,33 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="6dp"
+                            android:layout_marginBottom="4dp"
+                            android:text="Submission Type *"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                            android:textColor="@color/onSurface"
+                            android:textStyle="bold" />
+
+                        <!-- Type Spinner -->
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="12dp"
+                            android:background="@drawable/bg_status_badge"
+                            android:backgroundTint="@color/surfaceVariant"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp">
+
+                            <Spinner
+                                android:id="@+id/spinnerSubmissionType"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:spinnerMode="dropdown" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
                             android:text="@string/complaints_category_label"
                             android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                             android:textColor="@color/onSurface"
@@ -96,6 +122,22 @@
                                 android:layout_height="48dp"
                                 android:spinnerMode="dropdown" />
                         </FrameLayout>
+
+                        <!-- Custom Category for "Other" -->
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/layoutOtherCategory"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:hint="Specify Category *"
+                            android:visibility="gone">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/inputOtherCategory"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="textCapSentences" />
+                        </com.google.android.material.textfield.TextInputLayout>
 
                         <!-- Subject -->
                         <com.google.android.material.textfield.TextInputLayout
@@ -156,9 +198,9 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="16dp"
-                            android:backgroundTint="#F44336"
+                            android:backgroundTint="?attr/colorPrimary"
                             android:text="@string/complaints_submit"
-                            android:textColor="@color/white" />
+                            android:textColor="?attr/colorOnPrimary" />
 
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -182,7 +224,7 @@
                     android:layout_margin="24dp"
                     android:gravity="center"
                     android:text="@string/complaints_empty"
-                    android:textColor="@color/text_grey"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:visibility="gone" />
 
                 <!-- List of Complaints -->

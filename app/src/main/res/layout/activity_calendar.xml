@@ -24,7 +24,7 @@
             android:rotation="180"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_next"
-            app:tint="#F44336" />
+            app:tint="?attr/colorPrimary" />
         <TextView
             android:id="@+id/calendarToolbarTitle"
             android:layout_width="0dp"

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-friendly custom palette with high contrast (>= 7:1) -->
+    <color name="dash_blue">#82B1FF</color>
+    <color name="dash_purple">#D0BCFF</color>
+    <color name="dash_teal">#80CBC4</color>
+    <color name="dash_orange">#FFB74D</color>
+    <color name="dash_red">#F2B8B5</color>
+    <color name="dash_cyan">#80DEEA</color>
+    <color name="text_grey">#E0E0E0</color>
+
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#E0E0E0</color>
+    <color name="text_hint">#B0B0B0</color>
+    <color name="card_background">#2A2A2A</color>
+
+    <color name="dash_blue_light">#1A2E44</color>
+    <color name="dash_purple_light">#2F2247</color>
+    <color name="dash_teal_light">#133832</color>
+    <color name="dash_orange_light">#3A2412</color>
+    <color name="dash_red_light">#3B1C1A</color>
+    <color name="dash_cyan_light">#10333C</color>
+
+    <color name="surface_light">#252323</color>
+    <color name="announcement_bg">#3B1C1A</color>
+    <color name="light_grey_stroke">#4E4240</color>
+
+    <!-- Document request badges in dark mode: dark container + high contrast text -->
+    <color name="status_pending_bg">#3E2707</color>
+    <color name="status_pending_fg">#FFE082</color>
+    <color name="status_approved_bg">#103517</color>
+    <color name="status_approved_fg">#A5D6A7</color>
+    <color name="status_ready_bg">#0D2840</color>
+    <color name="status_ready_fg">#90CAF9</color>
+    <color name="status_declined_bg">#441414</color>
+    <color name="status_declined_fg">#FFCDD2</color>
+
+    <!-- Stock inventory badges in dark mode -->
+    <color name="stock_plenty_bg">#103517</color>
+    <color name="stock_plenty_fg">#A5D6A7</color>
+    <color name="stock_low_bg">#3E2707</color>
+    <color name="stock_low_fg">#FFE082</color>
+    <color name="stock_empty_bg">#441414</color>
+    <color name="stock_empty_fg">#FFCDD2</color>
+
+    <color name="stock_red">#F2B8B5</color>
+    <color name="calendar_announcement">#FF8A80</color>
+    <color name="calendar_announcement_container">#3B1C1A</color>
+    <color name="calendar_meeting">#82B1FF</color>
+    <color name="calendar_meeting_container">#0D2840</color>
+</resources>

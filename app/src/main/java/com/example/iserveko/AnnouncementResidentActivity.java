@@ -16,18 +16,19 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
 public class AnnouncementResidentActivity extends AppCompatActivity {
 
-    private DatabaseHelper databaseHelper;
     private RecyclerView recyclerView;
     private AnnouncementAdapter adapter;
     private EditText inputSearch;
+    private ListenerRegistration listenerRegistration;
 
     private String getCurrentEmail() {
         if (getIntent().hasExtra("EMAIL") && getIntent().getStringExtra("EMAIL") != null) {
@@ -50,13 +51,10 @@ public class AnnouncementResidentActivity extends AppCompatActivity {
             return insets;
         });
 
-        databaseHelper = new DatabaseHelper(this);
         recyclerView = findViewById(R.id.recyclerViewAnnouncements);
         inputSearch = findViewById(R.id.inputSearch);
 
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-
-        loadAnnouncements();
 
         inputSearch.addTextChangedListener(new TextWatcher() {
             @Override
@@ -105,48 +103,53 @@ public class AnnouncementResidentActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        loadAnnouncements();
+    protected void onStart() {
+        super.onStart();
+        startRealtimeListener();
     }
 
-    private void loadAnnouncements() {
-        String query = "SELECT * FROM announcements ORDER BY is_pinned DESC, id DESC";
-        connect_sql.executeQueryAsync(query, new connect_sql.QueryCallback() {
-            @Override
-            public void onSuccess(ResultSet rs) {
-                try {
-                    List<Announcement> list = new ArrayList<>();
-                    while (rs != null && rs.next()) {
-                        int id = rs.getInt("id");
-                        String title = rs.getString("title");
-                        String desc = rs.getString("description");
-                        String date = rs.getString("date");
-                        boolean isPinned = rs.getInt("is_pinned") == 1;
-                        String eventDate = rs.getString("event_date");
-                        String eventTime = rs.getString("event_time");
-                        list.add(new Announcement(id, title, desc, date, isPinned, eventDate, eventTime));
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+            listenerRegistration = null;
+        }
+    }
+
+    private void startRealtimeListener() {
+        if (isFinishing() || isDestroyed()) return;
+        if (listenerRegistration != null) listenerRegistration.remove();
+
+        listenerRegistration = FirebaseFirestore.getInstance().collection("announcements")
+                .addSnapshotListener((snapshot, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Log.e("Firestore", "Announcements listener error", error);
+                        return;
                     }
+                    List<Announcement> list = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (QueryDocumentSnapshot doc : snapshot) {
+                            Announcement ann = doc.toObject(Announcement.class);
+                            ann.setDocumentId(doc.getId());
+                            list.add(ann);
+                        }
+                    }
+                    // Sort in memory by isPinned descending, then documentId/id descending
+                    list.sort((a, b) -> {
+                        if (a.isPinned() != b.isPinned()) {
+                            return Boolean.compare(b.isPinned(), a.isPinned());
+                        }
+                        return b.getDocumentId().compareTo(a.getDocumentId());
+                    });
 
                     adapter = new AnnouncementAdapter(list, false, null);
                     recyclerView.setAdapter(adapter);
-                    return;
-                } catch (SQLException e) {
-                    Log.e("MSSQL_RESIDENT_LOAD", e.getMessage(), e);
-                }
-                bindLocalAnnouncements();
-            }
-
-            @Override
-            public void onError(Exception e) {
-                bindLocalAnnouncements();
-            }
-        });
-    }
-
-    private void bindLocalAnnouncements() {
-        List<Announcement> list = databaseHelper.getAllAnnouncements();
-        adapter = new AnnouncementAdapter(list, false, null);
-        recyclerView.setAdapter(adapter);
+                    String filterText = inputSearch.getText() != null ? inputSearch.getText().toString() : "";
+                    if (!filterText.isEmpty() && adapter != null) {
+                        adapter.filter(filterText);
+                    }
+                });
     }
 }

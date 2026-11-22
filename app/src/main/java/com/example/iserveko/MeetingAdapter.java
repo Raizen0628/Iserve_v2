@@ -11,13 +11,15 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-/** Displays meeting requests and exposes official review actions. */
+/** Displays meeting requests and exposes official & resident actions. */
 public class MeetingAdapter extends RecyclerView.Adapter<MeetingAdapter.MeetingViewHolder> {
     public interface Listener {
         void onApprove(MeetingRequest request);
         void onDecline(MeetingRequest request);
+        void onReschedule(MeetingRequest request);
+        void onResidentAccept(MeetingRequest request);
+        void onResidentDecline(MeetingRequest request);
     }
 
     private final boolean official;
@@ -59,28 +61,73 @@ public class MeetingAdapter extends RecyclerView.Adapter<MeetingAdapter.MeetingV
 
     @Override public void onBindViewHolder(@NonNull MeetingViewHolder holder, int position) {
         MeetingRequest request = visibleItems.get(position);
-        holder.name.setText(request.getResidentName());
+        String nameStr = request.getResidentName();
+        holder.name.setText(nameStr != null && !nameStr.isEmpty() ? nameStr : "Resident");
         holder.email.setText(request.getResidentEmail());
         holder.dateTime.setText(holder.itemView.getContext().getString(
                 R.string.meeting_date_time_format, request.getMeetingDate(), request.getMeetingTime()));
         holder.purpose.setText(request.getPurpose());
-        holder.remarks.setText(request.getRemarks() == null || request.getRemarks().trim().isEmpty()
-                ? "" : holder.itemView.getContext().getString(R.string.meeting_remarks_format, request.getRemarks()));
-        holder.remarks.setVisibility(request.getRemarks() == null || request.getRemarks().trim().isEmpty()
-                ? View.GONE : View.VISIBLE);
+
+        StringBuilder remarksText = new StringBuilder();
+        if (request.getRemarks() != null && !request.getRemarks().trim().isEmpty()) {
+            remarksText.append(holder.itemView.getContext().getString(R.string.meeting_remarks_format, request.getRemarks()));
+        }
+        if (request.getDecidedBy() != null && !request.getDecidedBy().trim().isEmpty()) {
+            if (remarksText.length() > 0) remarksText.append("\n");
+            remarksText.append("Decided by ").append(request.getDecidedBy());
+            if (request.getDecidedAt() != null && !request.getDecidedAt().trim().isEmpty()) {
+                remarksText.append(" on ").append(request.getDecidedAt());
+            }
+        }
+
+        if (remarksText.length() > 0) {
+            holder.remarks.setText(remarksText.toString());
+            holder.remarks.setVisibility(View.VISIBLE);
+        } else {
+            holder.remarks.setVisibility(View.GONE);
+        }
+
         StatusColorUtil.applyBadge(holder.status, request.getStatus());
-        boolean pending = "Pending".equalsIgnoreCase(request.getStatus());
-        holder.actions.setVisibility(official && pending ? View.VISIBLE : View.GONE);
-        holder.approve.setOnClickListener(v -> listener.onApprove(request));
-        holder.decline.setOnClickListener(v -> listener.onDecline(request));
+
+        String proposedDate = request.getProposedDate();
+        String proposedTime = request.getProposedTime();
+        boolean hasProposed = proposedDate != null && !proposedDate.trim().isEmpty();
+        if (hasProposed) {
+            holder.rescheduleNotice.setText("⏰ Proposed New Schedule: " + proposedDate + " at " + proposedTime
+                    + " (Reschedule #" + request.getRescheduleCount() + ")");
+            holder.rescheduleContainer.setVisibility(View.VISIBLE);
+        } else {
+            holder.rescheduleContainer.setVisibility(View.GONE);
+        }
+
+        String st = request.getStatus();
+        boolean canOfficialAction = official && ("Pending".equalsIgnoreCase(st) || "Reschedule Proposed".equalsIgnoreCase(st));
+        holder.actions.setVisibility(canOfficialAction ? View.VISIBLE : View.GONE);
+        if (canOfficialAction && listener != null) {
+            holder.approve.setOnClickListener(v -> listener.onApprove(request));
+            holder.decline.setOnClickListener(v -> listener.onDecline(request));
+            if (holder.reschedule != null) {
+                holder.reschedule.setVisibility(View.VISIBLE);
+                holder.reschedule.setOnClickListener(v -> listener.onReschedule(request));
+            }
+        }
+
+        boolean canResidentAction = !official && "Reschedule Proposed".equalsIgnoreCase(st);
+        if (holder.residentActions != null) {
+            holder.residentActions.setVisibility(canResidentAction ? View.VISIBLE : View.GONE);
+            if (canResidentAction && listener != null) {
+                holder.residentAccept.setOnClickListener(v -> listener.onResidentAccept(request));
+                holder.residentDecline.setOnClickListener(v -> listener.onResidentDecline(request));
+            }
+        }
     }
 
     @Override public int getItemCount() { return visibleItems.size(); }
 
     static class MeetingViewHolder extends RecyclerView.ViewHolder {
-        final TextView name, email, dateTime, purpose, status, remarks;
-        final View actions;
-        final Button approve, decline;
+        final TextView name, email, dateTime, purpose, status, remarks, rescheduleNotice;
+        final View actions, residentActions, rescheduleContainer;
+        final Button approve, decline, reschedule, residentAccept, residentDecline;
 
         MeetingViewHolder(@NonNull View view) {
             super(view);
@@ -90,9 +137,15 @@ public class MeetingAdapter extends RecyclerView.Adapter<MeetingAdapter.MeetingV
             purpose = view.findViewById(R.id.meetingPurpose);
             status = view.findViewById(R.id.meetingStatus);
             remarks = view.findViewById(R.id.meetingRemarks);
+            rescheduleNotice = view.findViewById(R.id.meetingRescheduleNotice);
+            rescheduleContainer = view.findViewById(R.id.meetingRescheduleContainer);
             actions = view.findViewById(R.id.meetingActions);
             approve = view.findViewById(R.id.meetingApprove);
             decline = view.findViewById(R.id.meetingDecline);
+            reschedule = view.findViewById(R.id.meetingReschedule);
+            residentActions = view.findViewById(R.id.meetingResidentActions);
+            residentAccept = view.findViewById(R.id.meetingResidentAccept);
+            residentDecline = view.findViewById(R.id.meetingResidentDecline);
         }
     }
 }

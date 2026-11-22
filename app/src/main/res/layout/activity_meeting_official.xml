@@ -22,7 +22,7 @@
             android:rotation="180"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_next"
-            app:tint="#F44336" />
+            app:tint="?attr/colorPrimary" />
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -66,6 +66,20 @@
             android:layout_height="wrap_content"
             android:checkable="true"
             android:text="@string/filter_declined" />
+        <com.google.android.material.chip.Chip
+            android:id="@+id/meetingChipReschedule"
+            style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:checkable="true"
+            android:text="@string/filter_reschedule" />
+        <com.google.android.material.chip.Chip
+            android:id="@+id/meetingChipCancelled"
+            style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:checkable="true"
+            android:text="@string/filter_cancelled" />
     </com.google.android.material.chip.ChipGroup>
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/meetingRefresh"
