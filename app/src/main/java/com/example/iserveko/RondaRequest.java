@@ -4,18 +4,17 @@ import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentId;
 import com.google.firebase.firestore.PropertyName;
 
+import java.io.Serializable;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
 
-public class RondaRequest {
+public class RondaRequest implements Serializable {
     @DocumentId
     private String documentId;
-    private Object patrol_date;
-    private String patrol_time;
-    private String location;
     private String reason;
+    private String urgency; // "Low", "Medium", "High"
     private String notes;
-    private String status;
+    private String status; // "Pending", "Dispatched", "On-Site", "Resolved", "Cancelled"
     private String officialRemarks;
     private String decline_reason;
     private String resident_name;
@@ -24,47 +23,40 @@ public class RondaRequest {
     private String resident_email;
     private String resident_uid;
     private String assigned_to;
+    private String handledBy;
+
+    // Location fields
+    private double incident_lat;
+    private double incident_lng;
+    private String incident_address;
+    private String landmark;
+    private double resident_lat;
+    private double resident_lng;
+    private Object lastLocationUpdate;
+
+    // Timestamps
     private Object request_date;
     private String request_time;
-    private Object updated_at;
+    private Object createdAt;
+    private Object updatedAt;
+    private Object patrol_date;
+    private String patrol_time;
 
     public RondaRequest() {
-        // Required for Firestore
+        // Required for Firestore deserialization
     }
 
     @DocumentId
     public String getDocumentId() { return documentId; }
     public void setDocumentId(String documentId) { this.documentId = documentId; }
 
-    public int getRondaId() { return documentId != null ? documentId.hashCode() : 0; }
-
-    @PropertyName("patrol_date")
-    public String getRequestDate() {
-        return parseDateObj(patrol_date != null ? patrol_date : request_date);
-    }
-    @PropertyName("patrol_date")
-    public void setPatrolDate(Object patrol_date) { this.patrol_date = patrol_date; }
-
-    @PropertyName("request_date")
-    public void setRequestDate(Object request_date) { this.request_date = request_date; }
-
-    public Object getRequestDateObject() { return request_date != null ? request_date : patrol_date; }
-
-    @PropertyName("request_time")
-    public String getRequestTimeOnly() { return request_time != null ? request_time : ""; }
-    @PropertyName("request_time")
-    public void setRequestTimeOnly(String request_time) { this.request_time = request_time; }
-
-    @PropertyName("patrol_time")
-    public String getRequestTime() { return patrol_time != null ? patrol_time : ""; }
-    @PropertyName("patrol_time")
-    public void setPatrolTime(String patrol_time) { this.patrol_time = patrol_time; }
-
-    public String getLocation() { return location != null ? location : ""; }
-    public void setLocation(String location) { this.location = location; }
+    public int getRondaId() { return documentId != null ? Math.abs(documentId.hashCode() % 100000) : 0; }
 
     public String getReason() { return reason != null ? reason : ""; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public String getUrgency() { return urgency != null ? urgency : "Medium"; }
+    public void setUrgency(String urgency) { this.urgency = urgency; }
 
     public String getNotes() { return notes != null ? notes : ""; }
     public void setNotes(String notes) { this.notes = notes; }
@@ -114,12 +106,70 @@ public class RondaRequest {
     @PropertyName("assigned_to")
     public void setAssignedTo(String assigned_to) { this.assigned_to = assigned_to; }
 
-    public String getAssignedTanodMobile() { return ""; }
-    public int getAssignedTanodId() { return 0; }
-    public String getNewDate() { return ""; }
-    public String getNewTime() { return ""; }
-    public double getLatitude() { return 0.0; }
-    public double getLongitude() { return 0.0; }
+    public String getHandledBy() { return handledBy != null ? handledBy : ""; }
+    public void setHandledBy(String handledBy) { this.handledBy = handledBy; }
+
+    // Coordinates and Address
+    public double getIncident_lat() { return incident_lat; }
+    public void setIncident_lat(double incident_lat) { this.incident_lat = incident_lat; }
+
+    public double getIncident_lng() { return incident_lng; }
+    public void setIncident_lng(double incident_lng) { this.incident_lng = incident_lng; }
+
+    public String getIncident_address() { return incident_address != null ? incident_address : ""; }
+    public void setIncident_address(String incident_address) { this.incident_address = incident_address; }
+
+    public String getLandmark() { return landmark != null ? landmark : ""; }
+    public void setLandmark(String landmark) { this.landmark = landmark; }
+
+    public double getResident_lat() { return resident_lat; }
+    public void setResident_lat(double resident_lat) { this.resident_lat = resident_lat; }
+
+    public double getResident_lng() { return resident_lng; }
+    public void setResident_lng(double resident_lng) { this.resident_lng = resident_lng; }
+
+    public Object getLastLocationUpdate() { return lastLocationUpdate; }
+    public void setLastLocationUpdate(Object lastLocationUpdate) { this.lastLocationUpdate = lastLocationUpdate; }
+
+    public String getLocation() {
+        if (incident_address != null && !incident_address.isEmpty()) return incident_address;
+        if (landmark != null && !landmark.isEmpty()) return landmark;
+        return "";
+    }
+
+    public double getLatitude() { return incident_lat != 0 ? incident_lat : resident_lat; }
+    public double getLongitude() { return incident_lng != 0 ? incident_lng : resident_lng; }
+
+    // Legacy date / time support
+    @PropertyName("patrol_date")
+    public String getRequestDate() {
+        return parseDateObj(patrol_date != null ? patrol_date : (createdAt != null ? createdAt : request_date));
+    }
+    @PropertyName("patrol_date")
+    public void setPatrolDate(Object patrol_date) { this.patrol_date = patrol_date; }
+
+    @PropertyName("request_date")
+    public void setRequestDate(Object request_date) { this.request_date = request_date; }
+
+    public Object getRequestDateObject() {
+        return createdAt != null ? createdAt : (request_date != null ? request_date : patrol_date);
+    }
+
+    @PropertyName("request_time")
+    public String getRequestTimeOnly() { return request_time != null ? request_time : ""; }
+    @PropertyName("request_time")
+    public void setRequestTimeOnly(String request_time) { this.request_time = request_time; }
+
+    @PropertyName("patrol_time")
+    public String getRequestTime() { return patrol_time != null ? patrol_time : ""; }
+    @PropertyName("patrol_time")
+    public void setPatrolTime(String patrol_time) { this.patrol_time = patrol_time; }
+
+    public Object getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Object createdAt) { this.createdAt = createdAt; }
+
+    public Object getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Object updatedAt) { this.updatedAt = updatedAt; }
 
     private String parseDateObj(Object obj) {
         if (obj == null) return "";

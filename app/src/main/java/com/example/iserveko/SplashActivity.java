@@ -8,6 +8,9 @@ import android.os.Looper;
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+
 public class SplashActivity extends AppCompatActivity {
 
     @Override
@@ -17,20 +20,16 @@ public class SplashActivity extends AppCompatActivity {
         setContentView(R.layout.activity_splash);
 
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            String savedEmail = SessionManager.getEmail(SplashActivity.this, "").trim();
-            if (!savedEmail.isEmpty()) {
-                boolean isOfficial = SessionManager.isOfficial(SplashActivity.this, false);
-                Intent intent;
-                if (isOfficial) {
-                    intent = new Intent(SplashActivity.this, OfficialDashboardActivity.class);
-                } else {
-                    intent = new Intent(SplashActivity.this, ResidentDashboardActivity.class);
-                }
-                intent.putExtra("EMAIL", savedEmail);
+            FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+            if (currentUser != null) {
+                // User is already signed in – route to the appropriate dashboard.
+                // MainActivity handles Firestore lookup and 2FA check;
+                // route through it so we get the full routing logic.
+                Intent intent = new Intent(SplashActivity.this, MainActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 startActivity(intent);
             } else {
-                Intent intent = new Intent(SplashActivity.this, MainActivity.class);
-                startActivity(intent);
+                startActivity(new Intent(SplashActivity.this, MainActivity.class));
             }
             finish();
         }, 1800);

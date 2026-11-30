@@ -35,7 +35,7 @@
                     <ImageView
                         android:layout_width="32dp"
                         android:layout_height="32dp"
-                        android:src="@drawable/iserveko_logo"
+                        android:src="@drawable/coop_logo"
                         tools:ignore="ContentDescription" />
 
                     <TextView
@@ -46,6 +46,25 @@
                         android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
                         android:textColor="?attr/colorOnSurface"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/powered_by"
+                        android:textColor="@color/onSurfaceVariant"
+                        android:textSize="10sp" />
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:src="@drawable/iserveko_logo"
+                        android:contentDescription="@string/logo_content_description" />
                 </LinearLayout>
 
                 <TextView

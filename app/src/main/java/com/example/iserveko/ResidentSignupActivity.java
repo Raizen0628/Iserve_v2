@@ -71,7 +71,7 @@ public class ResidentSignupActivity extends AppCompatActivity {
         String first = firstName.getText().toString().trim();
         String middle = middleName.getText().toString().trim();
         String last = lastName.getText().toString().trim();
-        String email = emailInput.getText().toString().trim();
+        String email = emailInput.getText().toString().trim().toLowerCase();
         String mobileRaw = mobileInput.getText().toString().trim();
         String address = addressInput.getText().toString().trim();
         String pass = passwordInput.getText().toString();
@@ -109,6 +109,10 @@ public class ResidentSignupActivity extends AppCompatActivity {
 
         setLoading(true);
 
+        final String finalEmail = email;
+        final String finalMobile = mobile;
+        final String finalAddress = address;
+
         auth.createUserWithEmailAndPassword(email, pass)
                 .addOnSuccessListener(authResult -> {
                     FirebaseUser user = auth.getCurrentUser();
@@ -118,29 +122,34 @@ public class ResidentSignupActivity extends AppCompatActivity {
                         return;
                     }
                     String uid = user.getUid();
-                    String fullName = first + " " + (middle.isEmpty() ? "" : middle + " ") + last;
+                    String fullName = first + (middle.isEmpty() ? " " : " " + middle + " ") + last;
+                    fullName = fullName.trim();
 
                     Map<String, Object> profile = new HashMap<>();
                     profile.put("uid", uid);
-                    profile.put("fullName", fullName.trim());
-                    profile.put("email", email);
-                    profile.put("phone", mobile);
-                    profile.put("address", address);
                     profile.put("role", "resident");
-                    profile.put("status", "active");
-                    profile.put("phoneVerified", false);
-                    profile.put("totpEnabled", false);
+                    profile.put("isApprovedOfficial", false);
+                    profile.put("fullName", fullName);
+                    profile.put("email", finalEmail);
+                    profile.put("mobileNumber", finalMobile);
+                    profile.put("address", finalAddress);
+                    profile.put("emailVerified", false);
+                    profile.put("twoFactorEnabled", false);
+                    profile.put("accountStatus", "active");
                     profile.put("createdAt", FieldValue.serverTimestamp());
+                    profile.put("updatedAt", FieldValue.serverTimestamp());
+                    profile.put("lastLoginAt", FieldValue.serverTimestamp());
 
-                    user.sendEmailVerification();
+                    final String finalFullName = fullName;
 
                     db.collection("users").document(uid)
                             .set(profile)
                             .addOnSuccessListener(aVoid -> {
                                 setLoading(false);
-                                SessionManager.saveUserSession(this, uid, fullName.trim(), email, address, mobile, false);
-                                Toast.makeText(this, "Account created! Verification email sent.", Toast.LENGTH_LONG).show();
-                                Intent intent = new Intent(this, VerifyEmailActivity.class);
+                                SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, finalAddress, finalMobile, false);
+                                SessionManager.setPendingOfficial(this, false);
+                                Toast.makeText(this, "Account created! Welcome to IServeKo.", Toast.LENGTH_LONG).show();
+                                Intent intent = new Intent(this, ResidentDashboardActivity.class);
                                 intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                                 startActivity(intent);
                                 finish();
@@ -148,7 +157,9 @@ public class ResidentSignupActivity extends AppCompatActivity {
                             .addOnFailureListener(e -> {
                                 setLoading(false);
                                 Log.e(TAG, "Failed to save profile", e);
-                                Toast.makeText(this, "Failed to save profile: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                // Roll back Auth user to avoid orphaned account
+                                user.delete();
+                                Toast.makeText(this, "Failed to create account. Please try again.", Toast.LENGTH_LONG).show();
                             });
                 })
                 .addOnFailureListener(e -> {

@@ -1,11 +1,16 @@
 package com.example.iserveko;
 
+import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -35,6 +40,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Official screen to review, filter, and update resident complaints and reports via Firestore.
@@ -57,6 +64,8 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
     private final List<Complaint> reportsList = new ArrayList<>();
 
     private String officialFullName = "Barangay Official";
+    private final ExecutorService evidenceExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -225,6 +234,7 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         TextView txtSubmittedAt = dialogView.findViewById(R.id.dialogSubmittedAt);
         TextView txtLocation = dialogView.findViewById(R.id.dialogLocation);
         TextView txtDescription = dialogView.findViewById(R.id.dialogDescription);
+        LinearLayout evidencePhotos = dialogView.findViewById(R.id.dialogEvidencePhotos);
         Spinner spinnerStatus = dialogView.findViewById(R.id.dialogSpinnerStatus);
         EditText inputRemarks = dialogView.findViewById(R.id.dialogInputRemarks);
 
@@ -232,6 +242,7 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         StatusColorUtil.applyBadge(txtStatus, complaint.getStatus());
         txtSubject.setText(complaint.getSubject());
         txtDescription.setText(complaint.getDescription());
+        loadEvidencePhotos(complaint, evidencePhotos);
 
         String name = complaint.getResidentName();
         String email = complaint.getResidentEmail();
@@ -277,6 +288,42 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void loadEvidencePhotos(Complaint complaint, LinearLayout container) {
+        String collection = complaint.isReport() ? "Reports" : "Complaints";
+        FirebaseFirestore.getInstance().collection(collection).document(complaint.getId())
+                .collection("media").get().addOnSuccessListener(snapshot -> {
+                    List<String> encoded = new ArrayList<>();
+                    for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                        String value = doc.getString("base64");
+                        if (value != null) encoded.add(value);
+                    }
+                    evidenceExecutor.execute(() -> {
+                        List<Bitmap> bitmaps = new ArrayList<>();
+                        for (String value : encoded) {
+                            Bitmap bitmap = ImageCompressUtil.decodeBase64ToBitmap(value);
+                            if (bitmap != null) bitmaps.add(bitmap);
+                        }
+                        mainHandler.post(() -> {
+                            for (Bitmap bitmap : bitmaps) {
+                                ImageView image = new ImageView(this);
+                                image.setLayoutParams(new LinearLayout.LayoutParams(120, 120));
+                                image.setPadding(4, 4, 4, 4);
+                                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                                image.setImageBitmap(bitmap);
+                                image.setOnClickListener(v -> {
+                                    ImageView preview = new ImageView(this);
+                                    preview.setImageBitmap(bitmap);
+                                    preview.setAdjustViewBounds(true);
+                                    new AlertDialog.Builder(this).setView(preview)
+                                            .setPositiveButton(R.string.cancel, null).show();
+                                });
+                                container.addView(image);
+                            }
+                        });
+                    });
+                });
+    }
+
     private void updateComplaintStatus(Complaint complaint, String newStatus, String remarks) {
         String collectionName = complaint.isReport() ? "Reports" : "Complaints";
         String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
@@ -301,5 +348,11 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
                     Toast.makeText(ComplaintsOfficialActivity.this,
                             R.string.complaints_status_update_error, Toast.LENGTH_SHORT).show();
                 });
+    }
+
+    @Override
+    protected void onDestroy() {
+        evidenceExecutor.shutdown();
+        super.onDestroy();
     }
 }

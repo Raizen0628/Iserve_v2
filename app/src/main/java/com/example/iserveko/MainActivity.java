@@ -11,6 +11,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -27,13 +28,7 @@ import com.google.firebase.FirebaseTooManyRequestsException;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
 import com.google.firebase.auth.FirebaseAuthInvalidUserException;
-import com.google.firebase.auth.FirebaseAuthMultiFactorException;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.auth.MultiFactorAssertion;
-import com.google.firebase.auth.MultiFactorInfo;
-import com.google.firebase.auth.MultiFactorResolver;
-import com.google.firebase.auth.TotpMultiFactorGenerator;
-import com.google.firebase.auth.TotpMultiFactorInfo;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 
@@ -73,10 +68,11 @@ public class MainActivity extends AppCompatActivity {
         auth = FirebaseAuth.getInstance();
         db = FirebaseFirestore.getInstance();
 
-        // Check Auto-login: if FirebaseUser is already signed in, route directly
+        // Auto-login: if FirebaseUser is already signed in, route directly
         FirebaseUser currentUser = auth.getCurrentUser();
         if (currentUser != null) {
-            routeAfterLogin(currentUser);
+            bindViews();
+            routeAfterLogin(currentUser, false);
             return;
         }
 
@@ -125,13 +121,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setLoadingState(boolean isLoading) {
-        progressBar.setVisibility(isLoading ? View.VISIBLE : View.GONE);
-        usernameInput.setEnabled(!isLoading && !isLocked);
-        passwordInput.setEnabled(!isLoading && !isLocked);
-        rememberCheckBox.setEnabled(!isLoading && !isLocked);
-        loginButton.setEnabled(!isLoading && !isLocked);
-        loginButton.setText(isLoading ? "Signing In..." : getString(R.string.login));
-        signupText.setEnabled(!isLoading);
+        if (progressBar != null) progressBar.setVisibility(isLoading ? View.VISIBLE : View.GONE);
+        if (usernameInput != null) usernameInput.setEnabled(!isLoading && !isLocked);
+        if (passwordInput != null) passwordInput.setEnabled(!isLoading && !isLocked);
+        if (rememberCheckBox != null) rememberCheckBox.setEnabled(!isLoading && !isLocked);
+        if (loginButton != null) {
+            loginButton.setEnabled(!isLoading && !isLocked);
+            loginButton.setText(isLoading ? "Signing In..." : getString(R.string.login));
+        }
+        if (signupText != null) signupText.setEnabled(!isLoading);
     }
 
     private void toast(String msg) {
@@ -144,7 +142,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        String email = usernameInput.getText().toString().trim();
+        String email = usernameInput.getText().toString().trim().toLowerCase();
         String password = passwordInput.getText().toString();
 
         boolean isValid = true;
@@ -167,63 +165,158 @@ public class MainActivity extends AppCompatActivity {
 
         if (!isValid) return;
 
+        boolean remember = rememberCheckBox != null && rememberCheckBox.isChecked();
+
         setLoadingState(true);
         auth.signInWithEmailAndPassword(email, password)
                 .addOnSuccessListener(result -> {
                     failedLoginAttempts = 0;
                     FirebaseUser user = auth.getCurrentUser();
                     if (user != null) {
-                        routeAfterLogin(user);
+                        if (remember) {
+                            SessionManager.setRememberedCredentials(this, email, true);
+                        }
+                        routeAfterLogin(user, remember);
                     } else {
                         setLoadingState(false);
                         toast("Authentication failed.");
                     }
                 })
                 .addOnFailureListener(e -> {
-                    if (e instanceof FirebaseAuthMultiFactorException) {
-                        setLoadingState(false);
-                        failedLoginAttempts = 0;
-                        handleMfaChallenge((FirebaseAuthMultiFactorException) e);
+                    setLoadingState(false);
+                    failedLoginAttempts++;
+                    if (failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
+                        lockoutLoginButton();
                     } else {
-                        setLoadingState(false);
-                        failedLoginAttempts++;
-                        if (failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
-                            lockoutLoginButton();
-                        } else {
-                            showAuthError(e);
-                        }
+                        showAuthError(e);
                     }
                 });
     }
 
-    private void handleMfaChallenge(FirebaseAuthMultiFactorException mfaException) {
-        MultiFactorResolver resolver = mfaException.getResolver();
-        if (resolver == null) {
-            toast("2FA error. Please try again.");
+    /**
+     * After Firebase Auth sign-in succeeds, fetch Firestore doc to:
+     * 1. Check twoFactorEnabled – if true, show TOTP dialog before proceeding
+     * 2. Check accountStatus / role to decide which dashboard to open
+     * 3. Update lastLoginAt
+     */
+    private void routeAfterLogin(FirebaseUser user, boolean remember) {
+        if (user == null) {
+            setLoadingState(false);
             return;
         }
 
-        MultiFactorInfo totpHint = null;
-        for (MultiFactorInfo info : resolver.getHints()) {
-            if (info instanceof TotpMultiFactorInfo) {
-                totpHint = info;
-                break;
-            }
-        }
+        setLoadingState(true);
+        String uid = user.getUid();
 
-        if (totpHint == null) {
-            toast("No TOTP factor found for account.");
-            return;
-        }
+        db.collection("users").document(uid).get()
+                .addOnSuccessListener(doc -> {
+                    if (!doc.exists()) {
+                        // No Firestore doc – create a minimal default and go to resident dashboard
+                        createDefaultProfileAndRoute(user, remember);
+                        return;
+                    }
 
-        final MultiFactorInfo finalHint = totpHint;
+                    String role = doc.getString("role");
+                    if (role == null) role = doc.getString("Role");
 
+                    Boolean approvedOfficialFlag = doc.getBoolean("isApprovedOfficial");
+                    boolean isApprovedOfficial = approvedOfficialFlag != null && approvedOfficialFlag;
+
+                    Boolean twoFactorEnabled = doc.getBoolean("twoFactorEnabled");
+                    if (twoFactorEnabled == null) twoFactorEnabled = doc.getBoolean("totpEnabled");
+                    if (twoFactorEnabled == null) twoFactorEnabled = false;
+
+                    String fullName = doc.getString("fullName");
+                    if (fullName == null || fullName.isEmpty()) fullName = getDefaultName(user);
+
+                    String email = doc.getString("email");
+                    if (email == null || email.isEmpty()) email = user.getEmail() != null ? user.getEmail() : "";
+
+                    String address = doc.getString("address");
+                    if (address == null) address = "";
+
+                    String phone = doc.getString("mobileNumber");
+                    if (phone == null || phone.isEmpty()) phone = doc.getString("phone");
+                    if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
+                    if (phone == null) phone = "";
+
+                    boolean isOfficialRole = isOfficialRole(role);
+                    boolean isEffectiveOfficial = isOfficialRole && isApprovedOfficial;
+                    boolean isPendingOfficial = isOfficialRole && !isApprovedOfficial;
+
+                    final String finalFullName = fullName;
+                    final String finalEmail = email;
+                    final String finalAddress = address;
+                    final String finalPhone = phone;
+                    final boolean finalTwoFactorEnabled = twoFactorEnabled;
+                    final String legacySecret = doc.getString("totpSecret");
+
+                    if (finalTwoFactorEnabled) {
+                        // Fetch totpSecret from private subcollection users/{uid}/private/security
+                        db.collection("users").document(uid)
+                                .collection("private").document("security")
+                                .get()
+                                .addOnSuccessListener(securityDoc -> {
+                                    String totpSecret = securityDoc.exists() ? securityDoc.getString("totpSecret") : null;
+                                    if ((totpSecret == null || totpSecret.isEmpty()) && legacySecret != null && !legacySecret.isEmpty()) {
+                                        totpSecret = legacySecret;
+                                    }
+
+                                    if (totpSecret == null || totpSecret.isEmpty()) {
+                                        setLoadingState(false);
+                                        auth.signOut();
+                                        toast("Two-factor configuration missing. Please sign in again or contact support.");
+                                        return;
+                                    }
+
+                                    setLoadingState(false);
+                                    showTotpDialog(totpSecret, () -> {
+                                        updateLastLoginAt(uid);
+                                        SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, finalAddress, finalPhone, isEffectiveOfficial);
+                                        SessionManager.setPendingOfficial(this, isPendingOfficial);
+                                        if (remember) {
+                                            SessionManager.setRememberedCredentials(this, finalEmail, true);
+                                        }
+                                        navigateToDashboard(isEffectiveOfficial, isPendingOfficial, finalEmail);
+                                    });
+                                })
+                                .addOnFailureListener(e -> {
+                                    setLoadingState(false);
+                                    Log.e(TAG, "Failed to read private security settings", e);
+                                    auth.signOut();
+                                    toast("Failed to verify two-factor authentication: " + e.getMessage());
+                                });
+                    } else {
+                        // No 2FA – log straight into dashboard and update lastLoginAt
+                        updateLastLoginAt(uid);
+                        SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, finalAddress, finalPhone, isEffectiveOfficial);
+                        SessionManager.setPendingOfficial(this, isPendingOfficial);
+                        if (remember) {
+                            SessionManager.setRememberedCredentials(this, finalEmail, true);
+                        }
+                        setLoadingState(false);
+                        navigateToDashboard(isEffectiveOfficial, isPendingOfficial, finalEmail);
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    setLoadingState(false);
+                    Log.e(TAG, "Database error during login", e);
+                    toast("Database error: " + e.getMessage());
+                });
+    }
+
+    /**
+     * Shows an AlertDialog asking for the 6-digit TOTP code.
+     * Uses software TOTP validation against the stored secret.
+     * On success, calls onVerified.
+     */
+    private void showTotpDialog(String totpSecret, Runnable onVerified) {
         EditText inputCode = new EditText(this);
         inputCode.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         inputCode.setHint("6-Digit Code");
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
 
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        FrameLayout frame = new FrameLayout(this);
         frame.setPadding(pad, pad / 2, pad, 0);
         frame.addView(inputCode);
 
@@ -232,7 +325,11 @@ public class MainActivity extends AppCompatActivity {
                 .setMessage("Enter the 6-digit code from your Authenticator app:")
                 .setView(frame)
                 .setPositiveButton("Verify", null)
-                .setNegativeButton("Cancel", (d, w) -> auth.signOut())
+                .setNegativeButton("Cancel", (d, w) -> {
+                    auth.signOut();
+                    SessionManager.clearSession(this);
+                    toast("Login cancelled.");
+                })
                 .setCancelable(false)
                 .create();
 
@@ -245,111 +342,43 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            dialog.dismiss();
-            setLoadingState(true);
-
-            MultiFactorAssertion assertion = TotpMultiFactorGenerator.getAssertionForSignIn(finalHint.getUid(), code);
-            resolver.resolveSignIn(assertion)
-                    .addOnSuccessListener(authResult -> {
-                        FirebaseUser user = authResult.getUser();
-                        if (user != null) {
-                            routeAfterLogin(user);
-                        } else {
-                            setLoadingState(false);
-                            toast("2FA Sign in failed.");
-                        }
-                    })
-                    .addOnFailureListener(err -> {
-                        setLoadingState(false);
-                        Log.e(TAG, "TOTP 2FA Verification failed", err);
-                        toast("Invalid code. Please try again.");
-                    });
+            // Validate TOTP code using software TOTP
+            if (TotpUtil.isValidTotp(totpSecret, code)) {
+                dialog.dismiss();
+                onVerified.run();
+            } else {
+                inputCode.setError("Invalid code. Please try again.");
+                toast("Invalid code. Please check your Authenticator app.");
+            }
         });
     }
 
-    private void routeAfterLogin(FirebaseUser user) {
-        if (user == null) {
-            setLoadingState(false);
-            return;
+    private void navigateToDashboard(boolean isEffectiveOfficial, boolean isPendingOfficial, String email) {
+        if (isEffectiveOfficial) {
+            Intent intent = new Intent(this, OfficialDashboardActivity.class);
+            intent.putExtra("EMAIL", email);
+            startActivity(intent);
+        } else {
+            Intent intent = new Intent(this, ResidentDashboardActivity.class);
+            intent.putExtra("EMAIL", email);
+            intent.putExtra("IS_PENDING_OFFICIAL", isPendingOfficial);
+            startActivity(intent);
         }
+        finish();
+    }
 
-        setLoadingState(true);
+    private void updateLastLoginAt(String uid) {
+        Map<String, Object> update = new HashMap<>();
+        update.put("lastLoginAt", FieldValue.serverTimestamp());
+        db.collection("users").document(uid).update(update)
+                .addOnFailureListener(e -> Log.w(TAG, "lastLoginAt update failed", e));
+    }
 
-        user.reload().addOnCompleteListener(task -> {
-            if (!user.isEmailVerified()) {
-                setLoadingState(false);
-                toast("Please verify your email before continuing.");
-                Intent intent = new Intent(this, VerifyEmailActivity.class);
-                startActivity(intent);
-                finish();
-                return;
-            }
-
-            String uid = user.getUid();
-            boolean remember = rememberCheckBox != null && rememberCheckBox.isChecked();
-
-            db.collection("users").document(uid).get()
-                    .addOnSuccessListener(doc -> {
-                        if (!doc.exists()) {
-                            createDefaultProfileAndRoute(user, remember);
-                            return;
-                        }
-
-                        setLoadingState(false);
-                        String role = doc.getString("role");
-                        if (role == null) role = doc.getString("Role");
-                        String status = doc.getString("status");
-
-                        boolean isOfficialRole = "official".equalsIgnoreCase(role) || "Official".equalsIgnoreCase(role) || "Barangay Official".equalsIgnoreCase(role);
-
-                        String fullName = doc.getString("fullName");
-                        if (fullName == null || fullName.isEmpty()) fullName = doc.getString("first_name");
-                        if (fullName == null || fullName.isEmpty()) fullName = getDefaultName(user);
-
-                        String email = doc.getString("email");
-                        if (email == null || email.isEmpty()) email = user.getEmail() != null ? user.getEmail() : "";
-
-                        String address = doc.getString("address");
-                        if (address == null) address = "";
-
-                        String phone = doc.getString("phone");
-                        if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
-                        if (phone == null) phone = "";
-
-                        SessionManager.saveUserSession(this, uid, fullName, email, address, phone, isOfficialRole);
-                        if (remember) {
-                            SessionManager.setRememberedCredentials(this, email, true);
-                        }
-
-                        // Resuming incomplete sign-up step 7: if no enrolled factor -> TotpSetupActivity for all roles
-                        if (user.getMultiFactor().getEnrolledFactors().isEmpty()) {
-                            Intent intent = new Intent(this, TotpSetupActivity.class);
-                            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                            startActivity(intent);
-                            finish();
-                            return;
-                        }
-
-                        if (isOfficialRole) {
-                            if (status != null && !"active".equalsIgnoreCase(status) && !"approved".equalsIgnoreCase(status)) {
-                                toast("Account pending approval");
-                                startActivity(new Intent(this, PendingApprovalActivity.class));
-                                finish();
-                                return;
-                            }
-
-                            startActivity(new Intent(this, OfficialDashboardActivity.class));
-                        } else {
-                            startActivity(new Intent(this, ResidentDashboardActivity.class));
-                        }
-                        finish();
-                    })
-                    .addOnFailureListener(e -> {
-                        setLoadingState(false);
-                        Log.e(TAG, "Database error", e);
-                        toast("Database error: " + e.getMessage());
-                    });
-        });
+    private boolean isOfficialRole(String role) {
+        if (role == null) return false;
+        return role.equalsIgnoreCase("official")
+                || role.equalsIgnoreCase("barangay_official")
+                || role.equalsIgnoreCase("Barangay Official");
     }
 
     private String getDefaultName(FirebaseUser user) {
@@ -368,44 +397,37 @@ public class MainActivity extends AppCompatActivity {
     private void createDefaultProfileAndRoute(FirebaseUser user, boolean rememberMe) {
         String uid = user.getUid();
         String name = getDefaultName(user);
-        String email = user.getEmail() != null ? user.getEmail() : "";
-        String phone = user.getPhoneNumber() != null ? user.getPhoneNumber() : "";
+        String email = user.getEmail() != null ? user.getEmail().toLowerCase() : "";
 
         Map<String, Object> defaultDoc = new HashMap<>();
         defaultDoc.put("uid", uid);
+        defaultDoc.put("role", "resident");
+        defaultDoc.put("isApprovedOfficial", false);
         defaultDoc.put("fullName", name);
         defaultDoc.put("email", email);
-        defaultDoc.put("phone", phone);
-        defaultDoc.put("role", "resident");
-        defaultDoc.put("status", "active");
-        defaultDoc.put("phoneVerified", false);
-        defaultDoc.put("totpEnabled", false);
-        defaultDoc.put("address", "");
+        defaultDoc.put("mobileNumber", "");
+        defaultDoc.put("emailVerified", false);
+        defaultDoc.put("twoFactorEnabled", false);
+        defaultDoc.put("accountStatus", "active");
         defaultDoc.put("createdAt", FieldValue.serverTimestamp());
+        defaultDoc.put("updatedAt", FieldValue.serverTimestamp());
+        defaultDoc.put("lastLoginAt", FieldValue.serverTimestamp());
 
         db.collection("users").document(uid).set(defaultDoc)
                 .addOnSuccessListener(aVoid -> {
                     setLoadingState(false);
-                    SessionManager.saveUserSession(this, uid, name, email, "", phone, false);
+                    SessionManager.saveUserSession(this, uid, name, email, "", "", false);
+                    SessionManager.setPendingOfficial(this, false);
                     if (rememberMe) {
                         SessionManager.setRememberedCredentials(this, email, true);
                     }
-
-                    if (user.getMultiFactor().getEnrolledFactors().isEmpty()) {
-                        Intent intent = new Intent(this, TotpSetupActivity.class);
-                        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                        startActivity(intent);
-                        finish();
-                        return;
-                    }
-
                     startActivity(new Intent(this, ResidentDashboardActivity.class));
                     finish();
                 })
                 .addOnFailureListener(e -> {
                     setLoadingState(false);
                     Log.e(TAG, "Failed to create default profile", e);
-                    toast("Failed to create user profile: " + e.getMessage());
+                    toast("Failed to load user profile: " + e.getMessage());
                 });
     }
 

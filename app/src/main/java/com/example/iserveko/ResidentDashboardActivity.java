@@ -13,9 +13,10 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FirebaseFirestore;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,6 +46,11 @@ public class ResidentDashboardActivity extends AppCompatActivity {
         txtDashAnnTitle = findViewById(R.id.txtDashAnnTitle);
         txtDashAnnDate = findViewById(R.id.txtDashAnnDate);
         txtDashAnnDesc = findViewById(R.id.txtDashAnnDesc);
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user != null) {
+            ProfilePhotoHelper.loadInto(this, user.getUid(), FirebaseFirestore.getInstance(),
+                    findViewById(R.id.imgHeaderProfile), SessionManager.getDisplayName(this, "Resident"));
+        }
         updateResidentGreeting();
 
         Runnable openAnnouncements = () -> {
@@ -101,6 +107,7 @@ public class ResidentDashboardActivity extends AppCompatActivity {
         });
 
         setupBottomNavigation();
+        updatePendingOfficialBanner();
 
         loadLatestAnnouncement();
     }
@@ -110,7 +117,39 @@ public class ResidentDashboardActivity extends AppCompatActivity {
         super.onResume();
         setupBottomNavigation();
         updateResidentGreeting();
+        updatePendingOfficialBanner();
         loadLatestAnnouncement();
+    }
+
+    private void updatePendingOfficialBanner() {
+        View banner = findViewById(R.id.cardPendingOfficialBanner);
+        if (banner == null) return;
+
+        boolean localPending = getIntent().getBooleanExtra("IS_PENDING_OFFICIAL", false)
+                || SessionManager.isPendingOfficial(this);
+        banner.setVisibility(localPending ? View.VISIBLE : View.GONE);
+
+        com.google.firebase.auth.FirebaseUser currentUser =
+                com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser != null) {
+            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users")
+                    .document(currentUser.getUid())
+                    .get()
+                    .addOnSuccessListener(doc -> {
+                        if (isFinishing() || isDestroyed() || !doc.exists()) return;
+                        String role = doc.getString("role");
+                        Boolean approved = doc.getBoolean("isApprovedOfficial");
+                        boolean isOfficialRole = "barangay_official".equalsIgnoreCase(role)
+                                || "official".equalsIgnoreCase(role)
+                                || "Barangay Official".equalsIgnoreCase(role);
+                        boolean isApproved = approved != null && approved;
+                        boolean isPending = isOfficialRole && !isApproved;
+
+                        SessionManager.setPendingOfficial(this, isPending);
+                        banner.setVisibility(isPending ? View.VISIBLE : View.GONE);
+                    });
+        }
     }
 
     private void setupBottomNavigation() {

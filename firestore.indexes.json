@@ -1,0 +1,29 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "ronda_request",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "resident_uid", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "Complaints",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ResidentUid", "order": "ASCENDING" },
+        { "fieldPath": "SubmittedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "Reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ResidentUid", "order": "ASCENDING" },
+        { "fieldPath": "SubmittedAt", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -120,7 +120,9 @@ public class ComplaintAdapter extends RecyclerView.Adapter<ComplaintAdapter.Comp
             });
         } else {
             holder.officialActionsLayout.setVisibility(View.GONE);
-            holder.itemView.setOnClickListener(null);
+            holder.itemView.setOnClickListener(v -> {
+                if (listener != null) listener.onComplaintClick(complaint);
+            });
         }
     }
 

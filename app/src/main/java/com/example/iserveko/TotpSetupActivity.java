@@ -11,7 +11,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
-import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -19,17 +18,17 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.auth.MultiFactorAssertion;
-import com.google.firebase.auth.TotpMultiFactorGenerator;
-import com.google.firebase.auth.TotpSecret;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 
 public class TotpSetupActivity extends AppCompatActivity {
 
     private static final String TAG = "TotpSetupActivity";
+    private static final int SECRET_BYTES = 20; // 160-bit = standard for TOTP
 
     private FirebaseAuth auth;
     private FirebaseFirestore db;
@@ -40,8 +39,11 @@ public class TotpSetupActivity extends AppCompatActivity {
     private Button btnOpenOtpApp, btnConfirmTotp;
     private ProgressBar progressBar;
 
-    private TotpSecret totpSecret;
-    private boolean isOfficial = false;
+    /** The raw Base32-encoded TOTP secret generated for this session. */
+    private String generatedSecret;
+
+    /** Whether this activity was launched from Profile (true) vs post-login flow (false). */
+    private boolean launchedFromProfile = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,89 +68,114 @@ public class TotpSetupActivity extends AppCompatActivity {
             return;
         }
 
+        launchedFromProfile = getIntent().getBooleanExtra("FROM_PROFILE", false);
+
         txtSetupKey = findViewById(R.id.txtSetupKey);
         inputTotpCode = findViewById(R.id.inputTotpCode);
         btnOpenOtpApp = findViewById(R.id.btnOpenOtpApp);
         btnConfirmTotp = findViewById(R.id.btnConfirmTotp);
         progressBar = findViewById(R.id.progressBar);
 
-        isOfficial = SessionManager.isOfficial(this, false);
+        // Back-press handling
+        getOnBackPressedDispatcher().addCallback(this,
+                new androidx.activity.OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        if (launchedFromProfile) {
+                            finish(); // return to Profile
+                        } else {
+                            Toast.makeText(TotpSetupActivity.this,
+                                    "Please complete 2FA setup or use the app menu.",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
 
         btnOpenOtpApp.setOnClickListener(v -> openInOtpApp());
-        btnConfirmTotp.setOnClickListener(v -> confirmAndEnroll());
+        btnConfirmTotp.setOnClickListener(v -> confirmAndSave());
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (isOfficial) {
-                    Toast.makeText(TotpSetupActivity.this, "Two-Factor Authentication setup is mandatory for officials.", Toast.LENGTH_SHORT).show();
-                } else {
-                    finish();
-                }
-            }
-        });
+        // Wire AppBar back button (visible only when launched from Profile)
+        View btnTotpBack = findViewById(R.id.btnTotpBack);
+        if (btnTotpBack != null) {
+            btnTotpBack.setVisibility(launchedFromProfile ? View.VISIBLE : View.GONE);
+            btnTotpBack.setOnClickListener(v -> finish());
+        }
 
-        generateTotpSecret();
+        generateAndDisplaySecret();
     }
 
-    private void generateTotpSecret() {
-        if (user == null) return;
-        setLoading(true);
+    // ─────────────────────────────────────────────────────────────────────────
+    // Secret generation
+    // ─────────────────────────────────────────────────────────────────────────
 
-        user.getMultiFactor().getSession().addOnSuccessListener(session -> {
-            TotpMultiFactorGenerator.generateSecret(session).addOnSuccessListener(secret -> {
-                setLoading(false);
-                this.totpSecret = secret;
-                if (txtSetupKey != null) {
-                    txtSetupKey.setText(secret.getSharedSecretKey());
-                }
-            }).addOnFailureListener(e -> {
-                setLoading(false);
-                Log.e(TAG, "Failed to generate secret", e);
-                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("recent")) {
-                    auth.signOut();
-                    Toast.makeText(this, "Please log in again to set up 2FA", Toast.LENGTH_LONG).show();
-                    Intent intent = new Intent(this, MainActivity.class);
-                    intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                    startActivity(intent);
-                    finish();
-                } else {
-                    Toast.makeText(this, "Failed to generate 2FA secret: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                }
-            });
-        }).addOnFailureListener(e -> {
-            setLoading(false);
-            Log.e(TAG, "Failed to get MFA session", e);
-            if (e.getMessage() != null && e.getMessage().toLowerCase().contains("recent")) {
-                auth.signOut();
-                Toast.makeText(this, "Please log in again to set up 2FA", Toast.LENGTH_LONG).show();
-                Intent intent = new Intent(this, MainActivity.class);
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                startActivity(intent);
-                finish();
-            } else {
-                Toast.makeText(this, "MFA Session Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        });
+    private void generateAndDisplaySecret() {
+        // Generate a cryptographically-random Base32 TOTP secret on-device
+        generatedSecret = generateBase32Secret(SECRET_BYTES);
+        if (txtSetupKey != null) {
+            txtSetupKey.setText(generatedSecret);
+        }
     }
+
+    /** Generates a random Base32-encoded string of {@code numBytes} random bytes. */
+    private static String generateBase32Secret(int numBytes) {
+        final String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        byte[] random = new byte[numBytes];
+        new SecureRandom().nextBytes(random);
+
+        StringBuilder sb = new StringBuilder();
+        int buffer = 0;
+        int bitsLeft = 0;
+        for (byte b : random) {
+            buffer = (buffer << 8) | (b & 0xFF);
+            bitsLeft += 8;
+            while (bitsLeft >= 5) {
+                sb.append(alphabet.charAt((buffer >> (bitsLeft - 5)) & 31));
+                bitsLeft -= 5;
+            }
+        }
+        if (bitsLeft > 0) {
+            sb.append(alphabet.charAt((buffer << (5 - bitsLeft)) & 31));
+        }
+        return sb.toString();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Open authenticator app
+    // ─────────────────────────────────────────────────────────────────────────
 
     private void openInOtpApp() {
-        if (totpSecret == null || user == null) {
-            Toast.makeText(this, "Secret not ready yet. Please wait.", Toast.LENGTH_SHORT).show();
+        if (generatedSecret == null || user == null) {
+            Toast.makeText(this, "Secret not ready. Please wait.", Toast.LENGTH_SHORT).show();
             return;
         }
         try {
             String email = user.getEmail() != null ? user.getEmail() : "user@iserveko.com";
-            String qrUrl = totpSecret.generateQrCodeUrl(email, "IServeKo");
-            totpSecret.openInOtpApp(qrUrl);
+            // Build the otpauth:// URI that authenticator apps understand
+            String otpauthUri = "otpauth://totp/IServeKo%3A"
+                    + android.net.Uri.encode(email)
+                    + "?secret=" + generatedSecret
+                    + "&issuer=IServeKo"
+                    + "&algorithm=SHA1"
+                    + "&digits=6"
+                    + "&period=30";
+
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(otpauthUri));
+            startActivity(intent);
         } catch (Exception e) {
-            Log.e(TAG, "Failed to open OTP app", e);
-            Toast.makeText(this, "Could not open OTP app automatically. Please copy the Setup Key manually.", Toast.LENGTH_LONG).show();
+            Log.e(TAG, "Could not open authenticator app", e);
+            Toast.makeText(this,
+                    "Could not open OTP app automatically.\nPlease copy the Setup Key and enter it manually in your Authenticator app.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
-    private void confirmAndEnroll() {
-        if (totpSecret == null || user == null) {
+    // ─────────────────────────────────────────────────────────────────────────
+    // Confirm and save to Firestore
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private void confirmAndSave() {
+        if (generatedSecret == null || user == null) {
             Toast.makeText(this, "Secret not initialized.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -159,58 +186,84 @@ public class TotpSetupActivity extends AppCompatActivity {
             return;
         }
 
-        setLoading(true);
-        MultiFactorAssertion assertion = TotpMultiFactorGenerator.getAssertionForEnrollment(totpSecret, code);
-
-        user.getMultiFactor().enroll(assertion, "Authenticator")
-                .addOnSuccessListener(aVoid -> {
-                    Map<String, Object> updates = new HashMap<>();
-                    updates.put("totpEnabled", true);
-
-                    db.collection("users").document(user.getUid())
-                            .update(updates)
-                            .addOnSuccessListener(v -> completeTotpFlow())
-                            .addOnFailureListener(e -> completeTotpFlow());
-                })
-                .addOnFailureListener(e -> {
-                    setLoading(false);
-                    Log.e(TAG, "Enrollment failed", e);
-                    Toast.makeText(this, "Invalid verification code. Please try again: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
-    }
-
-    private void completeTotpFlow() {
-        setLoading(false);
-        Toast.makeText(this, "Two-Factor Authentication enabled successfully!", Toast.LENGTH_LONG).show();
-
-        if (user == null) {
-            startActivity(new Intent(this, MainActivity.class));
-            finish();
+        // Validate that the code matches the generated secret before saving
+        if (!TotpUtil.isValidTotp(generatedSecret, code)) {
+            inputTotpCode.setError("Code does not match. Check your Authenticator app and try again.");
+            Toast.makeText(this, "Invalid code. Make sure you scanned / entered the Setup Key correctly.", Toast.LENGTH_LONG).show();
             return;
         }
 
+        setLoading(true);
+
+        // Save totpSecret inside private subcollection users/{uid}/private/security
+        // and set twoFactorEnabled = true on users/{uid} (never store totpSecret on users/{uid})
+        Map<String, Object> securityData = new HashMap<>();
+        securityData.put("totpSecret", generatedSecret);
+        securityData.put("updatedAt", FieldValue.serverTimestamp());
+
+        Map<String, Object> userUpdates = new HashMap<>();
+        userUpdates.put("twoFactorEnabled", true);
+        userUpdates.put("updatedAt", FieldValue.serverTimestamp());
+
+        com.google.firebase.firestore.WriteBatch batch = db.batch();
+        batch.set(
+                db.collection("users").document(user.getUid())
+                        .collection("private").document("security"),
+                securityData
+        );
+        batch.update(
+                db.collection("users").document(user.getUid()),
+                userUpdates
+        );
+
+        batch.commit()
+                .addOnSuccessListener(aVoid -> {
+                    setLoading(false);
+                    Toast.makeText(this, "Two-Factor Authentication enabled successfully!", Toast.LENGTH_LONG).show();
+                    if (launchedFromProfile) {
+                        // Return to Profile so user can see updated status
+                        finish();
+                    } else {
+                        navigateToDashboardAfterSetup();
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    setLoading(false);
+                    Log.e(TAG, "Failed to save 2FA settings", e);
+                    Toast.makeText(this, "Failed to save 2FA settings: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+    }
+
+    private void navigateToDashboardAfterSetup() {
         db.collection("users").document(user.getUid()).get()
                 .addOnSuccessListener(doc -> {
                     String role = doc.getString("role");
-                    String status = doc.getString("status");
-                    boolean officialRole = "official".equalsIgnoreCase(role) || "Official".equalsIgnoreCase(role) || "Barangay Official".equalsIgnoreCase(role);
+                    Boolean approved = doc.getBoolean("isApprovedOfficial");
+                    boolean isApprovedOfficial = approved != null && approved;
 
-                    Intent intent;
-                    if (officialRole) {
-                        if ("active".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
-                            intent = new Intent(this, OfficialDashboardActivity.class);
-                        } else {
-                            intent = new Intent(this, PendingApprovalActivity.class);
-                        }
-                    } else {
-                        intent = new Intent(this, ResidentDashboardActivity.class);
+                    boolean isOfficialRole = role != null && (
+                            role.equalsIgnoreCase("official")
+                                    || role.equalsIgnoreCase("barangay_official")
+                                    || role.equalsIgnoreCase("Barangay Official"));
+
+                    boolean isEffectiveOfficial = isOfficialRole && isApprovedOfficial;
+                    boolean isPendingOfficial = isOfficialRole && !isApprovedOfficial;
+                    SessionManager.setPendingOfficial(this, isPendingOfficial);
+
+                    Intent intent = new Intent(
+                            this,
+                            isEffectiveOfficial ? OfficialDashboardActivity.class : ResidentDashboardActivity.class
+                    );
+                    if (!isEffectiveOfficial) {
+                        intent.putExtra("IS_PENDING_OFFICIAL", isPendingOfficial);
                     }
                     intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                     startActivity(intent);
                     finish();
                 })
                 .addOnFailureListener(e -> {
-                    Intent intent = new Intent(this, isOfficial ? PendingApprovalActivity.class : ResidentDashboardActivity.class);
+                    // Fallback: go to resident dashboard
+                    Intent intent = new Intent(this, ResidentDashboardActivity.class);
                     intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                     startActivity(intent);
                     finish();

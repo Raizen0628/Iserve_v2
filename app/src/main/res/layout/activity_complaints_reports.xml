@@ -192,6 +192,39 @@
                                 android:maxLines="2" />
                         </com.google.android.material.textfield.TextInputLayout>
 
+                        <!-- Evidence Photos -->
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/complaints_evidence_title"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                            android:textColor="@color/onSurface"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddEvidence"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/complaints_add_photo"
+                            android:drawableStart="@android:drawable/ic_menu_camera"
+                            android:drawablePadding="8dp" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/evidencePhotosContainer"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
                         <!-- Submit Button -->
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSubmitComplaint"

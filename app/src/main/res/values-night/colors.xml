@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Dark-friendly custom palette with high contrast (>= 7:1) -->
+    <color name="primary">#1B7A3D</color>
+    <color name="onPrimary">#FFFFFFFF</color>
+    <color name="primaryContainer">#0F5A2A</color>
+    <color name="onPrimaryContainer">#E6F4EA</color>
     <color name="dash_blue">#82B1FF</color>
     <color name="dash_purple">#D0BCFF</color>
     <color name="dash_teal">#80CBC4</color>
     <color name="dash_orange">#FFB74D</color>
-    <color name="dash_red">#F2B8B5</color>
+    <color name="dash_red">#6EDB8B</color>
     <color name="dash_cyan">#80DEEA</color>
     <color name="text_grey">#E0E0E0</color>
 

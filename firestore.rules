@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper function to check if user is an official
+    function isOfficial() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Official';
+    }
+
+    // Helper function to check if user is the document owner
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read, write: if request.auth != null && (request.auth.uid == userId || isOfficial());
+    }
+
+    // Ronda Requests
+    match /ronda_request/{requestId} {
+      allow read: if request.auth != null && (resource.data.resident_uid == request.auth.uid || isOfficial());
+      allow create: if request.auth != null && request.resource.data.resident_uid == request.auth.uid;
+      allow update: if request.auth != null && (
+        isOfficial() ||
+        (resource.data.resident_uid == request.auth.uid && request.resource.data.status == 'Cancelled')
+      );
+      allow delete: if isOfficial();
+
+      match /media/{mediaId} {
+        allow read: if request.auth != null && (
+          get(/databases/$(database)/documents/ronda_request/$(requestId)).data.resident_uid == request.auth.uid ||
+          isOfficial()
+        );
+        allow create: if request.auth != null && (
+          (request.resource.data.uploadedBy == request.auth.uid && request.resource.data.type == 'evidence') ||
+          (isOfficial() && request.resource.data.type == 'resolution')
+        );
+        allow update, delete: if isOfficial();
+      }
+    }
+
+    // Complaints
+    match /Complaints/{complaintId} {
+      allow read: if request.auth != null && (resource.data.ResidentUid == request.auth.uid || isOfficial());
+      allow create: if request.auth != null && request.resource.data.ResidentUid == request.auth.uid;
+      allow update: if request.auth != null && (
+        isOfficial() ||
+        (resource.data.ResidentUid == request.auth.uid && request.resource.data.Status == 'Cancelled')
+      );
+      allow delete: if isOfficial();
+
+      match /media/{mediaId} {
+        allow read: if request.auth != null && (
+          get(/databases/$(database)/documents/Complaints/$(complaintId)).data.ResidentUid == request.auth.uid ||
+          isOfficial()
+        );
+        allow create: if request.auth != null && (
+          (request.resource.data.uploadedBy == request.auth.uid && request.resource.data.type == 'evidence') ||
+          (isOfficial() && request.resource.data.type == 'resolution')
+        );
+        allow update, delete: if isOfficial();
+      }
+    }
+
+    // Reports
+    match /Reports/{reportId} {
+      allow read: if request.auth != null && (resource.data.ResidentUid == request.auth.uid || isOfficial());
+      allow create: if request.auth != null && request.resource.data.ResidentUid == request.auth.uid;
+      allow update: if request.auth != null && (
+        isOfficial() ||
+        (resource.data.ResidentUid == request.auth.uid && request.resource.data.Status == 'Cancelled')
+      );
+      allow delete: if isOfficial();
+
+      match /media/{mediaId} {
+        allow read: if request.auth != null && (
+          get(/databases/$(database)/documents/Reports/$(reportId)).data.ResidentUid == request.auth.uid ||
+          isOfficial()
+        );
+        allow create: if request.auth != null && (
+          (request.resource.data.uploadedBy == request.auth.uid && request.resource.data.type == 'evidence') ||
+          (isOfficial() && request.resource.data.type == 'resolution')
+        );
+        allow update, delete: if isOfficial();
+      }
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read, update: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create: if request.auth != null;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid || isOfficial();
+    }
+  }
+}

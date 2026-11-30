@@ -14,6 +14,7 @@ public final class SessionManager {
     private static final String KEY_MOBILE = "user_mobile";
     private static final String KEY_REMEMBERED_EMAIL = "remembered_email";
     private static final String KEY_REMEMBER_ME = "remember_me_checked";
+    private static final String KEY_IS_PENDING_OFFICIAL = "is_pending_official";
 
     private SessionManager() { }
 
@@ -90,6 +91,14 @@ public final class SessionManager {
 
     public static boolean isOfficial(Context context, boolean fallback) {
         return preferences(context).getBoolean(KEY_IS_OFFICIAL, fallback);
+    }
+
+    public static void setPendingOfficial(Context context, boolean pendingOfficial) {
+        preferences(context).edit().putBoolean(KEY_IS_PENDING_OFFICIAL, pendingOfficial).apply();
+    }
+
+    public static boolean isPendingOfficial(Context context) {
+        return preferences(context).getBoolean(KEY_IS_PENDING_OFFICIAL, false);
     }
 
     public static void clearSession(Context context) {

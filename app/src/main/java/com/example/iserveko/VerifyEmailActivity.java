@@ -67,14 +67,23 @@ public class VerifyEmailActivity extends AppCompatActivity {
         setLoading(true);
 
         user.reload().addOnCompleteListener(task -> {
-            setLoading(false);
             if (user.isEmailVerified()) {
-                Toast.makeText(this, "Email verified!", Toast.LENGTH_SHORT).show();
-                Intent intent = new Intent(this, TotpSetupActivity.class);
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                startActivity(intent);
-                finish();
+                user.getIdToken(true).addOnCompleteListener(tokenTask -> {
+                    java.util.Map<String, Object> update = new java.util.HashMap<>();
+                    update.put("emailVerified", true);
+                    update.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                            .collection("users")
+                            .document(user.getUid())
+                            .update(update)
+                            .addOnCompleteListener(dbTask -> {
+                                setLoading(false);
+                                Toast.makeText(this, "Email verified!", Toast.LENGTH_SHORT).show();
+                                finish();
+                            });
+                });
             } else {
+                setLoading(false);
                 Toast.makeText(this, "Email not verified yet. Please check your inbox.", Toast.LENGTH_LONG).show();
             }
         });

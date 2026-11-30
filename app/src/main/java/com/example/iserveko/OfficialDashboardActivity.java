@@ -12,6 +12,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FirebaseFirestore;
 
 public class OfficialDashboardActivity extends AppCompatActivity {
 
@@ -28,6 +31,11 @@ public class OfficialDashboardActivity extends AppCompatActivity {
         });
 
         setupHeader();
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user != null) {
+            ProfilePhotoHelper.loadInto(this, user.getUid(), FirebaseFirestore.getInstance(),
+                    findViewById(R.id.imgHeaderProfile), SessionManager.getDisplayName(this, "Official"));
+        }
 
         findViewById(R.id.cardManageAnnouncements).setOnClickListener(v ->
                 startActivity(new Intent(this, AnnouncementOfficialActivity.class))

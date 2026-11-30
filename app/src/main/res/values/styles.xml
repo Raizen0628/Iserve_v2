@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="ShapeAppearanceOverlay_App_Circle">
+        <item name="cornerSize">50%</item>
+    </style>
     <style name="App.InputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
         <item name="boxCornerRadiusTopStart">12dp</item>
         <item name="boxCornerRadiusTopEnd">12dp</item>
         <item name="boxCornerRadiusBottomStart">12dp</item>
         <item name="boxCornerRadiusBottomEnd">12dp</item>
         <item name="boxBackgroundColor">#FFFFFFFF</item>
-        <item name="boxStrokeColor">#F44336</item>
+        <item name="boxStrokeColor">@color/primary</item>
         <item name="boxStrokeWidth">1dp</item>
         <item name="boxStrokeWidthFocused">2dp</item>
-        <item name="hintTextColor">#F44336</item>
+        <item name="hintTextColor">@color/primary</item>
     </style>
 
     <style name="App.Chip.Filter" parent="Widget.Material3.Chip.Filter">
@@ -22,9 +25,9 @@
         <item name="checkedIconVisible">false</item>
         <item name="chipCornerRadius">20dp</item>
         <item name="chipMinHeight">36dp</item>
-        <item name="rippleColor">#33F44336</item>
+        <item name="rippleColor">#331B7A3D</item>
 
-        <item name="boxBackgroundColor">#F44336</item>
+        <item name="boxBackgroundColor">@color/primary</item>
         <item name="boxStrokeColor">#FFFFFFFF</item>
         <item name="hintTextColor">#FFFFFFFF</item>
         <item name="android:textColorHint">#FFFFFFFF</item>

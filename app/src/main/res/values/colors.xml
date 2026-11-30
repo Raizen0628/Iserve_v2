@@ -2,10 +2,10 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="orange_login">#F44336</color>
-    <color name="red_signup">#F44336</color>
+    <color name="orange_login">#1B7A3D</color>
+    <color name="red_signup">#1B7A3D</color>
     <color name="dark_grey">#FF000000</color>
-    <color name="header_bg">#F44336</color>
+    <color name="header_bg">#1B7A3D</color>
     <color name="text_dark">#FF000000</color>
     <color name="text_grey">#616161</color>
     <color name="accent_red">#F44336</color>
@@ -17,10 +17,10 @@
     <color name="card_background">#FFFFFF</color>
 
     <!-- Material 3 Red & White Palette (#F44336 & #FFFFFFFF) -->
-    <color name="primary">#B3261E</color>
+    <color name="primary">#1B7A3D</color>
     <color name="onPrimary">#FFFFFFFF</color>
-    <color name="primaryContainer">#F9DEDC</color>
-    <color name="onPrimaryContainer">#410E0B</color>
+    <color name="primaryContainer">#E6F4EA</color>
+    <color name="onPrimaryContainer">#0F5A2A</color>
 
     <color name="secondary">#775A00</color>
     <color name="onSecondary">#FFFFFFFF</color>
@@ -43,18 +43,18 @@
     <color name="dash_purple">#6750A4</color>
     <color name="dash_teal">#006B5F</color>
     <color name="dash_orange">#9A4D00</color>
-    <color name="dash_red">#B3261E</color>
+    <color name="dash_red">#1B7A3D</color>
     <color name="dash_cyan">#00677D</color>
 
     <color name="dash_blue_light">#E8F1FB</color>
     <color name="dash_purple_light">#F0EAF9</color>
     <color name="dash_teal_light">#DDF4EF</color>
     <color name="dash_orange_light">#FFF0E1</color>
-    <color name="dash_red_light">#F9DEDC</color>
+    <color name="dash_red_light">#E6F4EA</color>
     <color name="dash_cyan_light">#DDF3F8</color>
 
     <color name="surface_light">#FFFBFF</color>
-    <color name="announcement_bg">#F9DEDC</color>
+    <color name="announcement_bg">#E6F4EA</color>
     <color name="light_grey_stroke">#E7DEDC</color>
 
     <!-- Document request badges keep dark text on pale, high-contrast fills. -->

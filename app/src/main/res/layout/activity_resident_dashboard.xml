@@ -35,7 +35,7 @@
                     <ImageView
                         android:layout_width="32dp"
                         android:layout_height="32dp"
-                        android:src="@drawable/iserveko_logo"
+                        android:src="@drawable/coop_logo"
                         tools:ignore="ContentDescription" />
 
                     <TextView
@@ -46,6 +46,25 @@
                         android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
                         android:textColor="?attr/colorOnSurface"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/powered_by"
+                        android:textColor="@color/onSurfaceVariant"
+                        android:textSize="10sp" />
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:src="@drawable/iserveko_logo"
+                        android:contentDescription="@string/logo_content_description" />
                 </LinearLayout>
 
                 <TextView
@@ -132,6 +151,45 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="16dp">
+
+            <!-- Pending Official Verification Notice Banner -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardPendingOfficialBanner"
+                style="?attr/materialCardViewFilledStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="#FFF8E1"
+                app:cardCornerRadius="16dp"
+                app:strokeColor="#FFB300"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:text="⏳"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:id="@+id/txtPendingOfficialBanner"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Official account pending Barangay Admin verification. You currently have Resident access."
+                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                        android:textColor="#5D4037"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <!-- Main Announcement Card Header -->
             <com.google.android.material.card.MaterialCardView

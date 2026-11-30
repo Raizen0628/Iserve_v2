@@ -2,11 +2,13 @@ package com.example.iserveko;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.Log;
 import android.util.Patterns;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -17,18 +19,26 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.google.firebase.FirebaseException;
+import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthUserCollisionException;
-import com.google.firebase.auth.PhoneAuthOptions;
-import com.google.firebase.auth.PhoneAuthProvider;
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
 
-import java.util.concurrent.TimeUnit;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 public class SignUpActivity extends AppCompatActivity {
 
+    private static final String TAG = "SignUpActivity";
+
     private FirebaseAuth auth;
+    private FirebaseFirestore db;
     private RadioGroup roleRadioGroup;
+    private RadioButton radioResident, radioOfficial;
     private EditText fullNameInput, emailInput, phoneInput, passwordInput, confirmPasswordInput;
     private Button btnRegister;
     private ProgressBar progressBar;
@@ -47,9 +57,12 @@ public class SignUpActivity extends AppCompatActivity {
         });
 
         auth = FirebaseAuth.getInstance();
+        db = FirebaseFirestore.getInstance();
 
         btnBack = findViewById(R.id.btnBack);
         roleRadioGroup = findViewById(R.id.roleRadioGroup);
+        radioResident = findViewById(R.id.radioResident);
+        radioOfficial = findViewById(R.id.radioOfficial);
         fullNameInput = findViewById(R.id.fullNameInput);
         emailInput = findViewById(R.id.emailInput);
         phoneInput = findViewById(R.id.phoneInput);
@@ -64,7 +77,7 @@ public class SignUpActivity extends AppCompatActivity {
 
     private void attemptSignUp() {
         String name = fullNameInput.getText().toString().trim();
-        String email = emailInput.getText().toString().trim();
+        String email = emailInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         String phoneRaw = phoneInput.getText().toString().trim();
         String password = passwordInput.getText().toString();
         String confirmPassword = confirmPasswordInput.getText().toString();
@@ -118,71 +131,79 @@ public class SignUpActivity extends AppCompatActivity {
 
         if (!isValid) return;
 
-        String role = (roleRadioGroup.getCheckedRadioButtonId() == R.id.radioOfficial) ? "official" : "resident";
+        String role = (roleRadioGroup.getCheckedRadioButtonId() == R.id.radioOfficial)
+                ? "barangay_official"
+                : "resident";
 
         setLoading(true);
 
-        // Step 4 & 5: Create account with email & password, then verify phone
         auth.createUserWithEmailAndPassword(email, password)
                 .addOnSuccessListener(result -> {
-                    // Send SMS OTP
-                    sendSmsOtp(normalizedPhone, role, name, email);
+                    FirebaseUser user = auth.getCurrentUser();
+                    if (user == null) {
+                        setLoading(false);
+                        toast("Registration failed. Please try again.");
+                        return;
+                    }
+
+                    String uid = user.getUid();
+                    Map<String, Object> userData = new HashMap<>();
+                    userData.put("uid", uid);
+                    userData.put("role", role);
+                    userData.put("isApprovedOfficial", false);
+                    userData.put("fullName", name);
+                    userData.put("email", email);
+                    userData.put("mobileNumber", normalizedPhone);
+                    userData.put("emailVerified", false);
+                    userData.put("twoFactorEnabled", false);
+                    userData.put("accountStatus", "active");
+                    userData.put("createdAt", FieldValue.serverTimestamp());
+                    userData.put("updatedAt", FieldValue.serverTimestamp());
+                    userData.put("lastLoginAt", FieldValue.serverTimestamp());
+
+                    db.collection("users").document(uid)
+                            .set(userData)
+                            .addOnSuccessListener(aVoid -> {
+                                setLoading(false);
+                                boolean isPendingOfficial = "barangay_official".equals(role);
+                                SessionManager.saveUserSession(
+                                        this, uid, name, email, "", normalizedPhone, false);
+                                SessionManager.setPendingOfficial(this, isPendingOfficial);
+
+                                if (isPendingOfficial) {
+                                    toast("Account created! Official account pending Barangay Admin verification.");
+                                } else {
+                                    toast("Account created! Welcome to IServeKo.");
+                                }
+
+                                Intent intent = new Intent(this, ResidentDashboardActivity.class);
+                                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                intent.putExtra("EMAIL", email);
+                                intent.putExtra("IS_PENDING_OFFICIAL", isPendingOfficial);
+                                startActivity(intent);
+                                finish();
+                            })
+                            .addOnFailureListener(e -> {
+                                setLoading(false);
+                                Log.e(TAG, "Failed to save user profile", e);
+                                user.delete().addOnCompleteListener(t -> auth.signOut());
+                                toast("Failed to create profile: " + e.getMessage());
+                            });
                 })
                 .addOnFailureListener(e -> {
                     setLoading(false);
                     if (e instanceof FirebaseAuthUserCollisionException) {
                         emailInput.setError("Email already in use");
                         toast("Email already in use");
+                    } else if (e instanceof FirebaseAuthWeakPasswordException) {
+                        passwordInput.setError("Password is too weak");
+                        toast("Password is too weak");
+                    } else if (e instanceof FirebaseNetworkException) {
+                        toast("Network error. Please check your connection and try again.");
                     } else {
                         toast("Sign up failed: " + e.getMessage());
                     }
                 });
-    }
-
-    private void sendSmsOtp(String phoneE164, String role, String fullName, String email) {
-        PhoneAuthOptions.Builder builder = PhoneAuthOptions.newBuilder(auth)
-                .setPhoneNumber(phoneE164)
-                .setTimeout(60L, TimeUnit.SECONDS)
-                .setActivity(this)
-                .setCallbacks(new PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-                    @Override
-                    public void onVerificationCompleted(com.google.firebase.auth.PhoneAuthCredential credential) {
-                        // Auto-retrieval / instant verification
-                        setLoading(false);
-                        proceedToOtpVerification("", phoneE164, role, fullName, email, credential.getSmsCode());
-                    }
-
-                    @Override
-                    public void onVerificationFailed(FirebaseException e) {
-                        setLoading(false);
-                        // If phone verification fails, rollback (delete auth user)
-                        if (auth.getCurrentUser() != null) {
-                            auth.getCurrentUser().delete();
-                        }
-                        toast("SMS Verification Failed: " + e.getMessage());
-                    }
-
-                    @Override
-                    public void onCodeSent(String verificationId, PhoneAuthProvider.ForceResendingToken token) {
-                        setLoading(false);
-                        proceedToOtpVerification(verificationId, phoneE164, role, fullName, email, null);
-                    }
-                });
-        PhoneAuthProvider.verifyPhoneNumber(builder.build());
-    }
-
-    private void proceedToOtpVerification(String verificationId, String phone, String role, String fullName, String email, String autoCode) {
-        Intent intent = new Intent(this, OtpVerificationActivity.class);
-        intent.putExtra("VERIFICATION_ID", verificationId);
-        intent.putExtra("PHONE", phone);
-        intent.putExtra("ROLE", role);
-        intent.putExtra("FULL_NAME", fullName);
-        intent.putExtra("EMAIL", email);
-        if (autoCode != null) {
-            intent.putExtra("AUTO_CODE", autoCode);
-        }
-        startActivity(intent);
-        finish();
     }
 
     private String normalizePhone(String raw) {
@@ -200,12 +221,15 @@ public class SignUpActivity extends AppCompatActivity {
     private void setLoading(boolean loading) {
         progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
         btnRegister.setEnabled(!loading);
+        btnRegister.setText(loading ? "Creating Account..." : "Create Account");
         fullNameInput.setEnabled(!loading);
         emailInput.setEnabled(!loading);
         phoneInput.setEnabled(!loading);
         passwordInput.setEnabled(!loading);
         confirmPasswordInput.setEnabled(!loading);
         roleRadioGroup.setEnabled(!loading);
+        if (radioResident != null) radioResident.setEnabled(!loading);
+        if (radioOfficial != null) radioOfficial.setEnabled(!loading);
     }
 
     private void toast(String msg) {

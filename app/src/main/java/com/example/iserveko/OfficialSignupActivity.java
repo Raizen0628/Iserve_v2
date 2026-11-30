@@ -79,8 +79,10 @@ public class OfficialSignupActivity extends AppCompatActivity {
         String first = firstName.getText().toString().trim();
         String middle = middleName.getText().toString().trim();
         String last = lastName.getText().toString().trim();
-        String email = emailInput.getText().toString().trim();
+        String email = emailInput.getText().toString().trim().toLowerCase();
         String mobileRaw = mobileInput.getText().toString().trim();
+        String position = positionSpinner.getSelectedItem() != null
+                ? positionSpinner.getSelectedItem().toString() : "";
         String pass = passwordInput.getText().toString();
         String confirm = confirmInput.getText().toString();
 
@@ -116,6 +118,10 @@ public class OfficialSignupActivity extends AppCompatActivity {
 
         setLoading(true);
 
+        final String finalEmail = email;
+        final String finalMobile = mobile;
+        final String finalPosition = position;
+
         auth.createUserWithEmailAndPassword(email, pass)
                 .addOnSuccessListener(authResult -> {
                     FirebaseUser user = auth.getCurrentUser();
@@ -125,37 +131,46 @@ public class OfficialSignupActivity extends AppCompatActivity {
                         return;
                     }
                     String uid = user.getUid();
-                    String fullName = first + " " + (middle.isEmpty() ? "" : middle + " ") + last;
+                    String fullName = first + (middle.isEmpty() ? " " : " " + middle + " ") + last;
+                    fullName = fullName.trim();
 
                     Map<String, Object> profile = new HashMap<>();
                     profile.put("uid", uid);
-                    profile.put("fullName", fullName.trim());
-                    profile.put("email", email);
-                    profile.put("phone", mobile);
-                    profile.put("address", "");
-                    profile.put("role", "official");
-                    profile.put("status", "pending");
-                    profile.put("phoneVerified", false);
-                    profile.put("totpEnabled", false);
+                    profile.put("role", "barangay_official");
+                    profile.put("isApprovedOfficial", false);
+                    profile.put("fullName", fullName);
+                    profile.put("email", finalEmail);
+                    profile.put("mobileNumber", finalMobile);
+                    profile.put("position", finalPosition);
+                    profile.put("emailVerified", false);
+                    profile.put("twoFactorEnabled", false);
+                    profile.put("accountStatus", "active");
                     profile.put("createdAt", FieldValue.serverTimestamp());
+                    profile.put("updatedAt", FieldValue.serverTimestamp());
+                    profile.put("lastLoginAt", FieldValue.serverTimestamp());
 
-                    user.sendEmailVerification();
+                    final String finalFullName = fullName;
 
                     db.collection("users").document(uid)
                             .set(profile)
                             .addOnSuccessListener(aVoid -> {
                                 setLoading(false);
-                                SessionManager.saveUserSession(this, uid, fullName.trim(), email, "", mobile, true);
-                                Toast.makeText(this, "Account created! Verification email sent.", Toast.LENGTH_LONG).show();
-                                Intent intent = new Intent(this, VerifyEmailActivity.class);
+                                SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, "", finalMobile, false);
+                                SessionManager.setPendingOfficial(this, true);
+                                Toast.makeText(this, "Account created! Official account pending Barangay Admin verification.", Toast.LENGTH_LONG).show();
+                                Intent intent = new Intent(this, ResidentDashboardActivity.class);
                                 intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                intent.putExtra("EMAIL", finalEmail);
+                                intent.putExtra("IS_PENDING_OFFICIAL", true);
                                 startActivity(intent);
                                 finish();
                             })
                             .addOnFailureListener(e -> {
                                 setLoading(false);
                                 Log.e(TAG, "Failed to save profile", e);
-                                Toast.makeText(this, "Failed to save profile: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                // Roll back Auth user to avoid orphaned account
+                                user.delete();
+                                Toast.makeText(this, "Failed to create account. Please try again.", Toast.LENGTH_LONG).show();
                             });
                 })
                 .addOnFailureListener(e -> {

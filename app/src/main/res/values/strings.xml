@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">IServeKo</string>
+    <string name="app_name">COOP</string>
     <string name="securing_serving">Securing &amp; Serving our local community</string>
-    <string name="iserveko">iServeKo</string>
+    <string name="iserveko">COOP</string>
     <string name="username_hint">Enter Email</string>
     <string name="password_hint">Enter Password</string>
     <string name="remember_me">Remember me?</string>
@@ -16,7 +16,7 @@
     <string name="barangay_services">Barangay Services</string>
     <string name="announcement_bulletin">📢  Announcement / Bulletin</string>
     <string name="latest_announcements">Latest barangay announcements</string>
-    <string name="logo_content_description">iServeko Logo</string>
+    <string name="logo_content_description">COOP logo</string>
     <string name="arrow_next">›</string>
     <string name="barangay_clearance">📝 Barangay Clearance</string>
     <string name="clearance_desc">Request and track your clearance online</string>
@@ -224,6 +224,10 @@
     <string name="complaints_subject_hint">Subject (Max 200 chars) *</string>
     <string name="complaints_description_hint">Description *</string>
     <string name="complaints_location_hint">Location / Landmark (Optional)</string>
+    <string name="complaints_evidence_title">Evidence Photos (Optional, max 3)</string>
+    <string name="complaints_add_photo">Add Photo</string>
+    <string name="complaints_evidence_label">Evidence Photos</string>
+    <string name="powered_by">Powered by</string>
     <string name="complaints_submit">Submit</string>
     <string name="complaints_submitting">Submitting…</string>
     <string name="complaints_my_submissions">My Submissions</string>

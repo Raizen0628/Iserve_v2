@@ -1,17 +1,31 @@
 package com.example.iserveko;
 
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.view.LayoutInflater;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -32,7 +46,11 @@ import com.google.firebase.firestore.Query;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.io.File;
+import java.io.IOException;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Resident entry screen for submitting complaints and reports,
@@ -76,7 +94,15 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     private Spinner spinnerType, spinnerCategory;
     private TextInputLayout layoutOtherCategory;
     private TextInputEditText inputOtherCategory, inputSubject, inputDescription, inputLocation;
-    private Button btnSubmit;
+    private Button btnSubmit, btnAddEvidence;
+    private LinearLayout evidencePhotosContainer;
+    private final List<Uri> evidenceUris = new ArrayList<>();
+    private ActivityResultLauncher<String> galleryLauncher;
+    private ActivityResultLauncher<Uri> cameraLauncher;
+    private ActivityResultLauncher<String> cameraPermissionLauncher;
+    private Uri pendingCameraUri;
+    private final ExecutorService evidenceExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private SwipeRefreshLayout refreshLayout;
     private TextView emptyView;
     private RecyclerView recyclerView;
@@ -122,6 +148,9 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         inputDescription = findViewById(R.id.inputComplaintDescription);
         inputLocation = findViewById(R.id.inputComplaintLocation);
         btnSubmit = findViewById(R.id.btnSubmitComplaint);
+        btnAddEvidence = findViewById(R.id.btnAddEvidence);
+        evidencePhotosContainer = findViewById(R.id.evidencePhotosContainer);
+        setupEvidencePicker();
         refreshLayout = findViewById(R.id.complaintsRefresh);
         emptyView = findViewById(R.id.complaintsEmpty);
         recyclerView = findViewById(R.id.recyclerMyComplaints);
@@ -226,8 +255,91 @@ public class ComplaintsReportActivity extends AppCompatActivity {
 
     private void setupRecyclerView() {
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new ComplaintAdapter(false, null);
+        adapter = new ComplaintAdapter(false, this::showComplaintDetailDialog);
         recyclerView.setAdapter(adapter);
+    }
+
+    private void setupEvidencePicker() {
+        cameraPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(), granted -> {
+                    if (granted && pendingCameraUri != null) cameraLauncher.launch(pendingCameraUri);
+                    else pendingCameraUri = null;
+                });
+        galleryLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (uri != null) addEvidenceUri(uri);
+        });
+        cameraLauncher = registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+            if (success && pendingCameraUri != null) addEvidenceUri(pendingCameraUri);
+            else if (pendingCameraUri != null) getContentResolver().delete(pendingCameraUri, null, null);
+            pendingCameraUri = null;
+        });
+        btnAddEvidence.setOnClickListener(v -> {
+            if (evidenceUris.size() >= 3) {
+                Toast.makeText(this, "Maximum 3 photos allowed.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setItems(new String[]{"Camera", "Gallery"}, (dialog, which) -> {
+                        if (which == 0) {
+                            try {
+                                File photoFile = File.createTempFile("complaint_evidence_", ".jpg", getCacheDir());
+                                pendingCameraUri = FileProvider.getUriForFile(this,
+                                        getPackageName() + ".fileprovider", photoFile);
+                                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                        == PackageManager.PERMISSION_GRANTED) {
+                                    cameraLauncher.launch(pendingCameraUri);
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                                }
+                            } catch (IOException e) {
+                                Toast.makeText(this, "Unable to open camera.", Toast.LENGTH_SHORT).show();
+                            }
+                        } else {
+                            galleryLauncher.launch("image/*");
+                        }
+                    }).show();
+        });
+    }
+
+    private void addEvidenceUri(Uri uri) {
+        if (evidenceUris.size() >= 3) {
+            Toast.makeText(this, "Maximum 3 photos allowed.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        evidenceUris.add(uri);
+        renderEvidencePhotos();
+    }
+
+    private void renderEvidencePhotos() {
+        evidencePhotosContainer.removeAllViews();
+        for (int i = 0; i < evidenceUris.size(); i++) {
+            final Uri uri = evidenceUris.get(i);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(4, 4, 4, 4);
+            ImageView image = new ImageView(this);
+            image.setLayoutParams(new LinearLayout.LayoutParams(96, 96));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImageURI(uri);
+            image.setOnClickListener(v -> showEvidencePreview(uri));
+            Button remove = new Button(this);
+            remove.setText("×");
+            remove.setMinHeight(0);
+            remove.setOnClickListener(v -> {
+                evidenceUris.remove(uri);
+                renderEvidencePhotos();
+            });
+            item.addView(image);
+            item.addView(remove, new LinearLayout.LayoutParams(96, 40));
+            evidencePhotosContainer.addView(item);
+        }
+    }
+
+    private void showEvidencePreview(Uri uri) {
+        ImageView image = new ImageView(this);
+        image.setImageURI(uri);
+        image.setAdjustViewBounds(true);
+        new AlertDialog.Builder(this).setView(image).setPositiveButton("Close", null).show();
     }
 
     private void submitComplaint() {
@@ -288,15 +400,19 @@ public class ComplaintsReportActivity extends AppCompatActivity {
                 .add(data)
                 .addOnSuccessListener(documentReference -> {
                     if (isFinishing() || isDestroyed()) return;
-                    setSubmitting(false);
-                    Toast.makeText(ComplaintsReportActivity.this,
-                            R.string.complaints_submit_success, Toast.LENGTH_SHORT).show();
-                    inputSubject.setText("");
-                    inputDescription.setText("");
-                    inputLocation.setText("");
-                    inputOtherCategory.setText("");
-                    spinnerType.setSelection(0);
-                    startRealtimeListeners();
+                    uploadEvidencePhotos(collectionName, documentReference.getId(), () -> {
+                        setSubmitting(false);
+                        Toast.makeText(ComplaintsReportActivity.this,
+                                R.string.complaints_submit_success, Toast.LENGTH_SHORT).show();
+                        inputSubject.setText("");
+                        inputDescription.setText("");
+                        inputLocation.setText("");
+                        inputOtherCategory.setText("");
+                        evidenceUris.clear();
+                        renderEvidencePhotos();
+                        spinnerType.setSelection(0);
+                        startRealtimeListeners();
+                    });
                 })
                 .addOnFailureListener(e -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -305,6 +421,94 @@ public class ComplaintsReportActivity extends AppCompatActivity {
                     Toast.makeText(ComplaintsReportActivity.this,
                             R.string.complaints_submit_error, Toast.LENGTH_SHORT).show();
                 });
+    }
+
+    private void showComplaintDetailDialog(Complaint complaint) {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_complaint_detail, null);
+        TextView category = dialogView.findViewById(R.id.dialogCategory);
+        TextView status = dialogView.findViewById(R.id.dialogStatusBadge);
+        TextView subject = dialogView.findViewById(R.id.dialogSubject);
+        TextView resident = dialogView.findViewById(R.id.dialogResidentInfo);
+        TextView submitted = dialogView.findViewById(R.id.dialogSubmittedAt);
+        TextView location = dialogView.findViewById(R.id.dialogLocation);
+        TextView description = dialogView.findViewById(R.id.dialogDescription);
+        LinearLayout photos = dialogView.findViewById(R.id.dialogEvidencePhotos);
+        category.setText(complaint.getCategory());
+        StatusColorUtil.applyBadge(status, complaint.getStatus());
+        subject.setText(complaint.getSubject());
+        resident.setText("Submitted by you");
+        submitted.setText("Submitted: " + complaint.getSubmittedAt());
+        location.setText("📍 Location: " + complaint.getLocation());
+        location.setVisibility(complaint.getLocation().isEmpty() ? View.GONE : View.VISIBLE);
+        description.setText(complaint.getDescription());
+        dialogView.findViewById(R.id.dialogSpinnerStatus).setVisibility(View.GONE);
+        dialogView.findViewById(R.id.dialogInputRemarks).setVisibility(View.GONE);
+        loadEvidencePhotos(complaint, photos);
+        new AlertDialog.Builder(this).setTitle(R.string.complaints_update_title)
+                .setView(dialogView).setPositiveButton(R.string.cancel, null).show();
+    }
+
+    private void loadEvidencePhotos(Complaint complaint, LinearLayout container) {
+        String collection = complaint.isReport() ? "Reports" : "Complaints";
+        FirebaseFirestore.getInstance().collection(collection).document(complaint.getId())
+                .collection("media").get().addOnSuccessListener(snapshot -> {
+                    List<String> encoded = new ArrayList<>();
+                    for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                        String value = doc.getString("base64");
+                        if (value != null) encoded.add(value);
+                    }
+                    evidenceExecutor.execute(() -> {
+                        List<Bitmap> bitmaps = new ArrayList<>();
+                        for (String value : encoded) {
+                            Bitmap bitmap = ImageCompressUtil.decodeBase64ToBitmap(value);
+                            if (bitmap != null) bitmaps.add(bitmap);
+                        }
+                        mainHandler.post(() -> {
+                            for (Bitmap bitmap : bitmaps) {
+                                ImageView image = new ImageView(this);
+                                image.setLayoutParams(new LinearLayout.LayoutParams(120, 120));
+                                image.setPadding(4, 4, 4, 4);
+                                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                                image.setImageBitmap(bitmap);
+                                image.setOnClickListener(v -> {
+                                    ImageView preview = new ImageView(this);
+                                    preview.setImageBitmap(bitmap);
+                                    preview.setAdjustViewBounds(true);
+                                    new AlertDialog.Builder(this).setView(preview)
+                                            .setPositiveButton(R.string.cancel, null).show();
+                                });
+                                container.addView(image);
+                            }
+                        });
+                    });
+                });
+    }
+
+    private void uploadEvidencePhotos(String collectionName, String documentId, Runnable onComplete) {
+        if (evidenceUris.isEmpty()) {
+            onComplete.run();
+            return;
+        }
+        List<Uri> photos = new ArrayList<>(evidenceUris);
+        evidenceExecutor.execute(() -> {
+            try {
+                for (Uri uri : photos) {
+                    String base64 = ImageCompressUtil.compressUriToBase64(this, uri);
+                    if (base64 == null) continue;
+                    Map<String, Object> photo = new HashMap<>();
+                    photo.put("base64", base64);
+                    photo.put("type", "evidence");
+                    photo.put("uploadedBy", residentUid);
+                    photo.put("createdAt", Timestamp.now());
+                    com.google.android.gms.tasks.Tasks.await(
+                            FirebaseFirestore.getInstance().collection(collectionName)
+                                    .document(documentId).collection("media").add(photo));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Evidence upload failed", e);
+            }
+            mainHandler.post(onComplete);
+        });
     }
 
     private void startRealtimeListeners() {
@@ -384,6 +588,13 @@ public class ComplaintsReportActivity extends AppCompatActivity {
 
     private void setSubmitting(boolean submitting) {
         btnSubmit.setEnabled(!submitting);
+        btnAddEvidence.setEnabled(!submitting);
         btnSubmit.setText(submitting ? R.string.complaints_submitting : R.string.complaints_submit);
+    }
+
+    @Override
+    protected void onDestroy() {
+        evidenceExecutor.shutdown();
+        super.onDestroy();
     }
 }
