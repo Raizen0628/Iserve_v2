@@ -71,6 +71,8 @@ public class BorrowAdapter extends RecyclerView.Adapter<BorrowAdapter.BorrowView
 
         holder.txtBorrowerName.setText(nameDisplay);
         holder.txtBorrowerEmail.setText(emailDisplay);
+        holder.txtBorrowerMobile.setText("📞 Mobile: " + (request.getMobileNumber().isEmpty() ? "N/A" : request.getMobileNumber()));
+        holder.txtBorrowerAddress.setText("🏠 Address: " + (request.getAddress().isEmpty() ? "N/A" : request.getAddress()));
 
         String quantitiesStr = "🪑 " + request.getTablesRequested() + " Table(s)  |  🪑 " + request.getChairsRequested() + " Chair(s)";
         holder.txtRequestedQuantities.setText(quantitiesStr);
@@ -147,7 +149,7 @@ public class BorrowAdapter extends RecyclerView.Adapter<BorrowAdapter.BorrowView
     }
 
     static class BorrowViewHolder extends RecyclerView.ViewHolder {
-        TextView txtBorrowerName, txtBorrowerEmail, txtRequestedQuantities, txtBorrowDate, txtPurpose, txtStatusBadge, txtRemarks;
+        TextView txtBorrowerName, txtBorrowerEmail, txtBorrowerMobile, txtBorrowerAddress, txtRequestedQuantities, txtBorrowDate, txtPurpose, txtStatusBadge, txtRemarks;
         LinearLayout layoutOfficialActions, layoutResidentActions;
         Button btnApprove, btnDecline, btnMarkReturned, btnCancelRequest, btnResidentReturn;
 
@@ -155,6 +157,8 @@ public class BorrowAdapter extends RecyclerView.Adapter<BorrowAdapter.BorrowView
             super(itemView);
             txtBorrowerName = itemView.findViewById(R.id.txtBorrowerName);
             txtBorrowerEmail = itemView.findViewById(R.id.txtBorrowerEmail);
+            txtBorrowerMobile = itemView.findViewById(R.id.txtBorrowerMobile);
+            txtBorrowerAddress = itemView.findViewById(R.id.txtBorrowerAddress);
             txtRequestedQuantities = itemView.findViewById(R.id.txtRequestedQuantities);
             txtBorrowDate = itemView.findViewById(R.id.txtBorrowDate);
             txtPurpose = itemView.findViewById(R.id.txtPurpose);

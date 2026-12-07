@@ -155,6 +155,19 @@
                 tools:text="⏰ Rescheduled to: Nov 22, 2026 at 09:00 PM" />
         </LinearLayout>
 
+        <HorizontalScrollView
+            android:id="@+id/scrollRondaPhotos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone">
+            <LinearLayout
+                android:id="@+id/containerRondaPhotos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <!-- Official Remarks -->
         <TextView
             android:id="@+id/txtRondaRemarks"
@@ -168,9 +181,9 @@
             tools:text="Remarks: Patrol unit will inspect every 2 hours."
             tools:visibility="visible" />
 
-        <!-- Assigned Tanod Badge -->
+        <!-- Assigned Patrol Unit Badge -->
         <TextView
-            android:id="@+id/txtAssignedTanod"
+            android:id="@+id/txtAssignedUnit"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -182,7 +195,7 @@
             android:textColor="@color/status_approved_fg"
             android:textStyle="bold"
             android:visibility="gone"
-            tools:text="👮 Tanod: Ricardo Dalisay (0918-123-4567)"
+            tools:text="👮 Patrol Unit: Ricardo Dalisay (0918-123-4567)"
             tools:visibility="visible" />
 
         <!-- View on Map Button -->

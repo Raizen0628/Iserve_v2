@@ -1,17 +1,25 @@
 package com.example.iserveko;
 
+import android.util.Log;
+
 import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentId;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.Exclude;
 import com.google.firebase.firestore.PropertyName;
 
 import java.io.Serializable;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
+import java.util.List;
+import java.util.ArrayList;
 
 /**
  * Data model for resident complaints, reports, and feedback stored in Firestore.
  */
 public class Complaint implements Serializable {
+    private static final String TAG = "Complaint";
+
     @DocumentId
     private String id;
     private String Category;
@@ -32,6 +40,7 @@ public class Complaint implements Serializable {
     private String ResidentPhone;
     private String ResidentAddress;
     private String OfficialRemarks;
+    private List<String> photoUrls = new ArrayList<>();
     private String decidedAt;
     private String decidedBy;
     private Timestamp SubmittedAt;
@@ -41,6 +50,79 @@ public class Complaint implements Serializable {
 
     public Complaint() {
         // Required for Firestore deserialization
+    }
+
+    public static Complaint fromDocument(DocumentSnapshot doc) {
+        if (doc == null) return null;
+        Complaint c = null;
+        try {
+            c = doc.toObject(Complaint.class);
+        } catch (Exception e) {
+            Log.w(TAG, "Falling back to manual Complaint parsing for doc " + doc.getId(), e);
+        }
+        if (c == null) {
+            c = new Complaint();
+        }
+        c.setId(doc.getId());
+        if (c.getCategory().isEmpty()) c.setCategory(asString(doc.get("Category")));
+        if (c.getSubject().isEmpty()) c.setSubject(asString(doc.get("Subject")));
+        if (c.getDescription().isEmpty()) c.setDescription(asString(doc.get("Description")));
+        if (c.getLocation().isEmpty()) {
+            String loc = asString(doc.get("Location"));
+            if (!loc.isEmpty()) c.setLocation(loc);
+        }
+        String st = firstNonEmpty(asString(doc.get("status")), asString(doc.get("Status")));
+        if (!st.isEmpty()) c.setStatus(st);
+        String rem = firstNonEmpty(asString(doc.get("officialRemarks")), asString(doc.get("OfficialRemarks")));
+        if (!rem.isEmpty()) c.setOfficialRemarks(rem);
+        String email = firstNonEmpty(asString(doc.get("residentEmail")), asString(doc.get("ResidentEmail")));
+        if (!email.isEmpty()) c.setResidentEmail(email);
+        String name = firstNonEmpty(asString(doc.get("residentName")), asString(doc.get("ResidentName")));
+        if (!name.isEmpty()) c.setResidentName(name);
+        String uid = firstNonEmpty(asString(doc.get("uid")), asString(doc.get("ResidentUid")));
+        if (!uid.isEmpty()) c.setResidentUid(uid);
+        String phone = firstNonEmpty(asString(doc.get("residentPhone")), asString(doc.get("ResidentPhone")), asString(doc.get("mobileNumber")));
+        if (!phone.isEmpty()) c.setResidentPhone(phone);
+        String addr = firstNonEmpty(asString(doc.get("residentAddress")), asString(doc.get("ResidentAddress")), asString(doc.get("address")));
+        if (!addr.isEmpty()) c.setResidentAddress(addr);
+        if (c.getCreatedAt() == null) c.setCreatedAt(doc.get("createdAt"));
+        if (c.getSubmittedAtTimestamp() == null && doc.get("SubmittedAt") instanceof Timestamp) {
+            c.setSubmittedAtTimestamp((Timestamp) doc.get("SubmittedAt"));
+        }
+        if (c.getPhotoUrls().isEmpty()) {
+            Object rawPhotos = doc.get("photoUrls");
+            if (rawPhotos instanceof List) {
+                List<String> urls = new ArrayList<>();
+                for (Object item : (List<?>) rawPhotos) {
+                    if (item != null) urls.add(item.toString());
+                }
+                c.setPhotoUrls(urls);
+            }
+        }
+        c.setIncident_lat(parseDoubleObj(doc.get("incident_lat"), c.getIncident_lat()));
+        c.setIncident_lng(parseDoubleObj(doc.get("incident_lng"), c.getIncident_lng()));
+        return c;
+    }
+
+    private static String asString(Object obj) {
+        return obj != null ? obj.toString().trim() : "";
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isEmpty()) return v;
+        }
+        return "";
+    }
+
+    private static double parseDoubleObj(Object obj, double fallback) {
+        if (obj instanceof Number) return ((Number) obj).doubleValue();
+        if (obj != null) {
+            try {
+                return Double.parseDouble(obj.toString().trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        return fallback;
     }
 
     @DocumentId
@@ -155,12 +237,12 @@ public class Complaint implements Serializable {
         this.hideIdentity = hideIdentity;
     }
 
-    @PropertyName("Status")
+    @PropertyName("status")
     public String getStatus() {
         return Status != null ? Status : "Submitted";
     }
 
-    @PropertyName("Status")
+    @PropertyName("status")
     public void setStatus(String status) {
         Status = status;
     }
@@ -185,12 +267,12 @@ public class Complaint implements Serializable {
         ResidentName = residentName;
     }
 
-    @PropertyName("ResidentUid")
+    @PropertyName("uid")
     public String getResidentUid() {
         return ResidentUid != null ? ResidentUid : "";
     }
 
-    @PropertyName("ResidentUid")
+    @PropertyName("uid")
     public void setResidentUid(String residentUid) {
         ResidentUid = residentUid;
     }
@@ -215,6 +297,9 @@ public class Complaint implements Serializable {
         ResidentAddress = residentAddress;
     }
 
+    public List<String> getPhotoUrls() { return photoUrls != null ? photoUrls : new ArrayList<>(); }
+    public void setPhotoUrls(List<String> photoUrls) { this.photoUrls = photoUrls; }
+
     @PropertyName("OfficialRemarks")
     public String getOfficialRemarks() {
         return OfficialRemarks != null ? OfficialRemarks : "";
@@ -235,12 +320,12 @@ public class Complaint implements Serializable {
         this.decidedAt = decidedAt;
     }
 
-    @PropertyName("decidedBy")
+    @PropertyName("updatedBy")
     public String getDecidedBy() {
         return decidedBy != null ? decidedBy : "";
     }
 
-    @PropertyName("decidedBy")
+    @PropertyName("updatedBy")
     public void setDecidedBy(String decidedBy) {
         this.decidedBy = decidedBy;
     }
@@ -273,6 +358,7 @@ public class Complaint implements Serializable {
         this.updatedAt = updatedAt;
     }
 
+    @Exclude
     public String getSubmittedAt() {
         Timestamp ts = getSubmittedAtTimestamp();
         if (ts != null) {

@@ -47,6 +47,7 @@ public class MeetingAdapter extends RecyclerView.Adapter<MeetingAdapter.MeetingV
     private void applyFilter() {
         visibleItems.clear();
         for (MeetingRequest item : allItems) {
+            if (item == null) continue;
             if ("All".equalsIgnoreCase(statusFilter) || statusFilter.equalsIgnoreCase(item.getStatus())) {
                 visibleItems.add(item);
             }
@@ -112,7 +113,8 @@ public class MeetingAdapter extends RecyclerView.Adapter<MeetingAdapter.MeetingV
             }
         }
 
-        boolean canResidentAction = !official && "Reschedule Proposed".equalsIgnoreCase(st);
+        boolean canResidentAction = !official && ("Reschedule Proposed".equalsIgnoreCase(st)
+                || ("Pending".equalsIgnoreCase(st) && hasProposed));
         if (holder.residentActions != null) {
             holder.residentActions.setVisibility(canResidentAction ? View.VISIBLE : View.GONE);
             if (canResidentAction && listener != null) {

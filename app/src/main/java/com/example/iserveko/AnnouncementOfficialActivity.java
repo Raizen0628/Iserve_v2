@@ -55,6 +55,7 @@ public class AnnouncementOfficialActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_announcement_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 

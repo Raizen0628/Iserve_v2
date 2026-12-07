@@ -51,6 +51,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
     private String residentEmail = "";
     private String residentUid = "";
     private String residentName = "Resident";
+    private String residentMobile = "";
+    private String residentAddress = "";
 
     private long availableTables = 0;
     private long availableChairs = 0;
@@ -61,6 +63,7 @@ public class BorrowResidentActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_borrow_resident);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -83,6 +86,12 @@ public class BorrowResidentActivity extends AppCompatActivity {
         }
 
         residentName = SessionManager.getDisplayName(this, "Resident");
+        UserProfileRepository.loadCurrentUserProfile(this, data -> {
+            residentName = UserProfileRepository.getString(data, "fullName");
+            residentEmail = UserProfileRepository.getString(data, "email");
+            residentMobile = UserProfileRepository.getString(data, "mobileNumber");
+            residentAddress = UserProfileRepository.getString(data, "address");
+        });
 
         txtInventoryStatus = findViewById(R.id.txtInventoryStatus);
         recyclerView = findViewById(R.id.recyclerViewBorrowRequests);
@@ -188,8 +197,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
                         usedTables += t != null ? t : 0;
                         usedChairs += c != null ? c : 0;
                     }
-                    availableTables = Math.max(0, fTotalTables - usedTables);
-                    availableChairs = Math.max(0, fTotalChairs - usedChairs);
+                    availableTables = BorrowStockCalculator.remaining(fTotalTables, usedTables);
+                    availableChairs = BorrowStockCalculator.remaining(fTotalChairs, usedChairs);
                     if (txtInventoryStatus != null) {
                         txtInventoryStatus.setText("Tables: " + availableTables + " | Chairs: " + availableChairs);
                     }
@@ -208,7 +217,7 @@ public class BorrowResidentActivity extends AppCompatActivity {
     private void loadMyRequests() {
         if (residentEmail == null || residentEmail.isEmpty()) return;
         db.collection("borrow_requests")
-                .whereEqualTo("resident_email", residentEmail)
+                .whereEqualTo("uid", residentUid)
                 .get()
                 .addOnSuccessListener(snap -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -280,6 +289,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
         TextView txtStock = view.findViewById(R.id.txtDialogAvailableStock);
         EditText inputBorrowerName = view.findViewById(R.id.inputBorrowerName);
         EditText inputBorrowerEmail = view.findViewById(R.id.inputBorrowerEmail);
+        EditText inputBorrowerMobile = view.findViewById(R.id.inputBorrowerMobile);
+        EditText inputBorrowerAddress = view.findViewById(R.id.inputBorrowerAddress);
         EditText inputTables = view.findViewById(R.id.inputTablesCount);
         EditText inputChairs = view.findViewById(R.id.inputChairsCount);
         EditText inputBorrowDate = view.findViewById(R.id.inputBorrowDate);
@@ -287,6 +298,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
 
         inputBorrowerName.setText(residentName);
         inputBorrowerEmail.setText(residentEmail);
+        inputBorrowerMobile.setText(residentMobile);
+        inputBorrowerAddress.setText(residentAddress);
 
         txtStock.setText("Available: 🪑 " + availableTables + " Tables | 🪑 " + availableChairs + " Chairs");
 
@@ -324,6 +337,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btnView -> {
             String nameStr = inputBorrowerName.getText().toString().trim();
             String emailStr = inputBorrowerEmail.getText().toString().trim();
+            String mobileStr = inputBorrowerMobile.getText().toString().trim();
+            String addressStr = inputBorrowerAddress.getText().toString().trim();
             String tablesStr = inputTables.getText().toString().trim();
             String chairsStr = inputChairs.getText().toString().trim();
             String purpose = inputPurpose.getText().toString().trim();
@@ -335,6 +350,8 @@ public class BorrowResidentActivity extends AppCompatActivity {
 
             residentName = nameStr;
             residentEmail = emailStr;
+            residentMobile = mobileStr;
+            residentAddress = addressStr;
 
             int tables;
             int chairs;
@@ -373,13 +390,17 @@ public class BorrowResidentActivity extends AppCompatActivity {
         Map<String, Object> req = new HashMap<>();
         req.put("resident_name", name);
         req.put("resident_email", email);
-        req.put("residentUid", residentUid);
+        req.put("mobileNumber", residentMobile);
+        req.put("address", residentAddress);
+        req.put("uid", residentUid);
         req.put("tables_requested", tables);
         req.put("chairs_requested", chairs);
         req.put("purpose", purpose);
-        req.put("remarks", remarks != null ? remarks : "");
+        req.put("officialRemarks", remarks != null ? remarks : "");
         req.put("borrow_date", new Timestamp(borrowDate));
-        req.put("request_date", Timestamp.now());
+        req.put("createdAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        req.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        req.put("updatedBy", residentUid);
         req.put("status", "Pending");
 
         db.collection("borrow_requests").add(req)
@@ -407,7 +428,9 @@ public class BorrowResidentActivity extends AppCompatActivity {
     private void cancelRequest(BorrowRequest request) {
         if (request.getDocumentId() == null) return;
         db.collection("borrow_requests").document(request.getDocumentId())
-                .delete()
+                .update("status", "Cancelled",
+                        "updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "updatedBy", residentUid)
                 .addOnSuccessListener(aVoid -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Request cancelled", Toast.LENGTH_SHORT).show();
@@ -432,8 +455,10 @@ public class BorrowResidentActivity extends AppCompatActivity {
     private void returnEquipment(BorrowRequest request) {
         if (request.getDocumentId() == null) return;
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", "Returned");
-        updates.put("remarks", "Returned by Resident");
+        updates.put("status", "Completed");
+        updates.put("officialRemarks", "Returned by Resident");
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        updates.put("updatedBy", residentUid);
 
         db.collection("borrow_requests").document(request.getDocumentId())
                 .update(updates)

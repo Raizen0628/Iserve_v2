@@ -78,13 +78,7 @@ Then read them through `BuildConfig` fields in `app/build.gradle`.
 
 ## Demo accounts
 
-Use these accounts to try the app. They are for testing only and contain no real data.
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Resident | `resident` | `Resident123` |
-| Official (Admin) | `admin` | `admin123` |
-
+Create temporary test accounts locally or through Firebase Authentication. Do not store demo passwords in this repository.
 
 ## Project structure
 

@@ -145,6 +145,27 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:text="Address"
+                android:textColor="?attr/colorOnSurface"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/address_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/rounded"
+                android:hint="House No., Purok/Street, Barangay, City"
+                android:inputType="textPostalAddress|textMultiLine"
+                android:maxLines="2"
+                android:minHeight="50dp"
+                android:padding="16dp"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
                 android:text="Position"
                 android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />

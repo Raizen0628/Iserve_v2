@@ -64,7 +64,13 @@ public final class EmergencyRepository {
     }
 
     public static void loadActiveContactsAsync(Context context, RepositoryCallback<List<EmergencyContact>> callback) {
-        FirebaseFirestore.getInstance().collection("emergency_contacts")
+        loadActiveContactsAsync(context, callback, null);
+    }
+
+    public static void loadActiveContactsAsync(Context context,
+                                               RepositoryCallback<List<EmergencyContact>> callback,
+                                               RepositoryCallback<Exception> failureCallback) {
+        FirebaseFirestore.getInstance().collection(FirestoreCollections.EMERGENCY_CONTACTS)
                 .get()
                 .addOnSuccessListener(snapshot -> {
                     List<EmergencyContact> list = new ArrayList<>();
@@ -88,11 +94,14 @@ public final class EmergencyRepository {
                     Log.w(TAG, "Error loading active contacts from Firestore: " + e.getMessage(), e);
                     List<EmergencyContact> fallback = getCachedOrFallback(context);
                     if (callback != null) callback.onComplete(fallback);
+                    if (failureCallback != null) {
+                        failureCallback.onComplete(e);
+                    }
                 });
     }
 
     public static void loadAllContactsAsync(RepositoryCallback<List<EmergencyContact>> callback) {
-        FirebaseFirestore.getInstance().collection("emergency_contacts")
+        FirebaseFirestore.getInstance().collection(FirestoreCollections.EMERGENCY_CONTACTS)
                 .get()
                 .addOnSuccessListener(snapshot -> {
                     List<EmergencyContact> list = new ArrayList<>();
@@ -205,7 +214,7 @@ public final class EmergencyRepository {
 
     public static void updateNumberAsync(Context context, int numberId, String phone, String label,
                                          RepositoryCallback<Boolean> callback) {
-        FirebaseFirestore.getInstance().collection("emergency_contacts").get()
+        FirebaseFirestore.getInstance().collection(FirestoreCollections.EMERGENCY_CONTACTS).get()
                 .addOnSuccessListener(snapshot -> {
                     for (DocumentSnapshot doc : snapshot) {
                         List<Map<String, Object>> numbers = (List<Map<String, Object>>) doc.get("numbers");
@@ -242,7 +251,7 @@ public final class EmergencyRepository {
     }
 
     public static void deleteNumberAsync(Context context, int numberId, RepositoryCallback<Boolean> callback) {
-        FirebaseFirestore.getInstance().collection("emergency_contacts").get()
+        FirebaseFirestore.getInstance().collection(FirestoreCollections.EMERGENCY_CONTACTS).get()
                 .addOnSuccessListener(snapshot -> {
                     for (DocumentSnapshot doc : snapshot) {
                         List<Map<String, Object>> numbers = (List<Map<String, Object>>) doc.get("numbers");
@@ -277,7 +286,7 @@ public final class EmergencyRepository {
     }
 
     private static void findDocByContactId(int contactId, RepositoryCallback<DocumentSnapshot> callback) {
-        FirebaseFirestore.getInstance().collection("emergency_contacts").get()
+        FirebaseFirestore.getInstance().collection(FirestoreCollections.EMERGENCY_CONTACTS).get()
                 .addOnSuccessListener(snapshot -> {
                     for (DocumentSnapshot doc : snapshot) {
                         int id = doc.getId().hashCode();

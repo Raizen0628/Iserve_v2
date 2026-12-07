@@ -64,6 +64,7 @@ public class DocumentRequestActivity extends AppCompatActivity {
 
     private String residentEmail = "";
     private String residentUid = "";
+    private String loadedCivilStatus = "";
 
     private RecyclerView recyclerViewMyDocRequests;
     private DocumentAdapter adapter;
@@ -86,6 +87,7 @@ public class DocumentRequestActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_document_request);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -220,7 +222,7 @@ public class DocumentRequestActivity extends AppCompatActivity {
                 break;
             case "Certificate of Good Moral Character":
                 layoutGoodMoralFields.setVisibility(View.VISIBLE);
-                txtOfficialRequirements.setText("1. Valid Government ID\n2. Barangay Police / Tanod Record Clearance\n3. Minimum 6 Months Residency\n4. Processing Fee: PHP 30.00");
+                txtOfficialRequirements.setText("1. Valid Government ID\n2. Barangay Police / Patrol Record Clearance\n3. Minimum 6 Months Residency\n4. Processing Fee: PHP 30.00");
                 break;
             case "First-Time Job Seeker Certification":
                 layoutFirstTimeJobSeekerFields.setVisibility(View.VISIBLE);
@@ -230,43 +232,36 @@ public class DocumentRequestActivity extends AppCompatActivity {
     }
 
     private void loadUserProfile() {
-        if (residentUid.isEmpty()) {
-            inputEmail.setText(residentEmail);
-            inputFullName.setText(SessionManager.getDisplayName(this, ""));
-            inputAddress.setText(SessionManager.getAddress(this, ""));
-            inputContactNumber.setText(SessionManager.getMobile(this, ""));
-            return;
-        }
+        UserProfileRepository.loadCurrentUserProfile(this, data -> {
+            if (isFinishing() || isDestroyed()) return;
+            String name = UserProfileRepository.getString(data, "fullName");
+            String email = UserProfileRepository.getString(data, "email");
+            if (email.isEmpty()) email = residentEmail;
+            String address = UserProfileRepository.getString(data, "address");
+            String mobile = UserProfileRepository.getString(data, "mobileNumber");
+            loadedCivilStatus = UserProfileRepository.getString(data, "civilStatus");
 
-        db.collection("users").document(residentUid).get()
-                .addOnSuccessListener(doc -> {
-                    if (doc.exists()) {
-                        String name = doc.getString("fullName");
-                        if (name == null || name.isEmpty()) {
-                            name = SessionManager.getDisplayName(this, "");
-                        }
-                        String email = doc.getString("email");
-                        if (email == null || email.isEmpty()) email = residentEmail;
-                        String address = doc.getString("address");
-                        if (address == null || address.isEmpty()) address = SessionManager.getAddress(this, "");
-                        String phone = doc.getString("phone");
-                        if (phone == null || phone.isEmpty()) phone = SessionManager.getMobile(this, "");
-
-                        inputFullName.setText(name);
-                        inputEmail.setText(email);
-                        inputAddress.setText(address);
-                        inputContactNumber.setText(phone);
-                    } else {
-                        inputEmail.setText(residentEmail);
-                        inputFullName.setText(SessionManager.getDisplayName(this, ""));
-                        inputAddress.setText(SessionManager.getAddress(this, ""));
-                        inputContactNumber.setText(SessionManager.getMobile(this, ""));
+            if (inputFullName.getText() == null || inputFullName.getText().toString().trim().isEmpty()) {
+                inputFullName.setText(name);
+            }
+            if (inputEmail.getText() == null || inputEmail.getText().toString().trim().isEmpty()) {
+                inputEmail.setText(email);
+            }
+            if (inputAddress.getText() == null || inputAddress.getText().toString().trim().isEmpty()) {
+                inputAddress.setText(address);
+            }
+            if (inputContactNumber.getText() == null || inputContactNumber.getText().toString().trim().isEmpty()) {
+                inputContactNumber.setText(mobile);
+            }
+            if (spinnerClearanceCivilStatus != null && !loadedCivilStatus.isEmpty()) {
+                for (int i = 0; i < CIVIL_STATUSES.length; i++) {
+                    if (CIVIL_STATUSES[i].equalsIgnoreCase(loadedCivilStatus)) {
+                        spinnerClearanceCivilStatus.setSelection(i);
+                        break;
                     }
-                })
-                .addOnFailureListener(e -> {
-                    Log.e("Firestore", "Failed to load user profile", e);
-                    inputEmail.setText(residentEmail);
-                });
+                }
+            }
+        });
     }
 
     private void submitRequest() {
@@ -283,7 +278,7 @@ public class DocumentRequestActivity extends AppCompatActivity {
         }
 
         StringBuilder specificBuilder = new StringBuilder();
-        String civilStatus = "";
+        String civilStatus = loadedCivilStatus;
 
         switch (docType) {
             case "Barangay Clearance":
@@ -341,18 +336,20 @@ public class DocumentRequestActivity extends AppCompatActivity {
 
         Map<String, Object> data = new HashMap<>();
         data.put("residentEmail", email);
-        data.put("residentUid", residentUid);
+        data.put("uid", residentUid);
         data.put("fullName", fullName);
         data.put("documentType", docType);
         data.put("address", address);
-        data.put("contactNumber", contact);
+        data.put("mobileNumber", contact);
         data.put("purpose", purpose);
         data.put("specificDetails", specificDetails);
         data.put("status", "Pending");
         data.put("requestDate", reqDate);
-        data.put("remarks", "");
+        data.put("officialRemarks", "");
         data.put("civilStatus", civilStatus);
         data.put("createdAt", FieldValue.serverTimestamp());
+        data.put("updatedAt", FieldValue.serverTimestamp());
+        data.put("updatedBy", residentUid);
 
         if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
         Button submitButton = findViewById(R.id.btnSubmitDocumentRequest);
@@ -378,7 +375,7 @@ public class DocumentRequestActivity extends AppCompatActivity {
 
         Query query = db.collection("document_requests");
         if (!residentUid.isEmpty()) {
-            query = query.whereEqualTo("residentUid", residentUid);
+            query = query.whereEqualTo("uid", residentUid);
         } else {
             query = query.whereEqualTo("residentEmail", residentEmail);
         }

@@ -51,6 +51,7 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_ronda_request_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -107,7 +108,8 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
             int id = checkedIds.get(0);
             String filter = "All";
             if (id == R.id.chipPending) filter = "Pending";
-            else if (id == R.id.chipApproved || id == R.id.chipRescheduled) filter = "Accepted";
+            else if (id == R.id.chipApproved) filter = "Approved";
+            else if (id == R.id.chipRescheduled) filter = "Rescheduled";
             else if (id == R.id.chipDeclined) filter = "Declined";
             else if (id == R.id.chipCompleted) filter = "Completed";
 
@@ -120,6 +122,8 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
         adapter = new RondaRequestAdapter(true, this::showRequestDetailDialog);
         recyclerRequests.setLayoutManager(new LinearLayoutManager(this));
         recyclerRequests.setAdapter(adapter);
+        String requestedStatus = getIntent().getStringExtra("STATUS_FILTER");
+        adapter.filterByStatus(requestedStatus == null || requestedStatus.isEmpty() ? "All" : requestedStatus);
     }
 
     private void startRealtimeListener() {
@@ -192,7 +196,7 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
         if ("Pending".equalsIgnoreCase(status)) {
             builder.setPositiveButton("Accept", (dialog, which) -> showAcceptWithRemarksDialog(request));
             builder.setNegativeButton("Decline", (dialog, which) -> showDeclineDialog(request));
-        } else if ("Accepted".equalsIgnoreCase(status)) {
+        } else if ("Approved".equalsIgnoreCase(status)) {
             builder.setPositiveButton("Mark Completed", (dialog, which) -> executeComplete(request));
             builder.setNegativeButton("Edit Remarks", (dialog, which) -> showEditRemarksDialog(request));
         } else {
@@ -221,14 +225,22 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
     private void executeAccept(RondaRequest request, String remarks) {
         if (request.getDocumentId() == null) return;
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", "Accepted");
+        updates.put("status", "Approved");
         updates.put("assigned_to", officialName);
         updates.put("officialRemarks", remarks);
-        updates.put("updated_at", Timestamp.now());
+        updates.put("rescheduledDate", com.google.firebase.firestore.FieldValue.delete());
+        updates.put("rescheduledTime", com.google.firebase.firestore.FieldValue.delete());
+        updates.put("rescheduleReason", com.google.firebase.firestore.FieldValue.delete());
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
 
         db.collection("ronda_request").document(request.getDocumentId())
                 .update(updates)
-                .addOnSuccessListener(aVoid -> Toast.makeText(this, "Request accepted.", Toast.LENGTH_SHORT).show())
+                .addOnSuccessListener(aVoid -> {
+                    AuditLogHelper.write("approve", "ronda_request", request.getDocumentId());
+                    Toast.makeText(this, "Request accepted.", Toast.LENGTH_SHORT).show();
+                })
                 .addOnFailureListener(e -> Toast.makeText(this, "Failed to accept request.", Toast.LENGTH_SHORT).show());
     }
 
@@ -244,7 +256,10 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
                     String remarks = inputRemarks.getText() != null ? inputRemarks.getText().toString().trim() : "";
                     if (request.getDocumentId() != null) {
                         db.collection("ronda_request").document(request.getDocumentId())
-                                .update("officialRemarks", remarks, "updated_at", Timestamp.now())
+                                .update("officialRemarks", remarks,
+                                        "updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                                        "updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                                                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "")
                                 .addOnSuccessListener(aVoid -> Toast.makeText(this, "Remarks updated.", Toast.LENGTH_SHORT).show())
                                 .addOnFailureListener(e -> Toast.makeText(this, "Failed to update remarks.", Toast.LENGTH_SHORT).show());
                     }
@@ -274,14 +289,18 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
     private void executeDecline(RondaRequest request, String reason) {
         if (request.getDocumentId() == null) return;
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", "Declined");
-        updates.put("decline_reason", reason);
+        updates.put("status", "Rejected");
         updates.put("officialRemarks", reason);
-        updates.put("updated_at", Timestamp.now());
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
 
         db.collection("ronda_request").document(request.getDocumentId())
                 .update(updates)
-                .addOnSuccessListener(aVoid -> Toast.makeText(this, "Request marked as Declined.", Toast.LENGTH_SHORT).show())
+                .addOnSuccessListener(aVoid -> {
+                    AuditLogHelper.write("reject", "ronda_request", request.getDocumentId());
+                    Toast.makeText(this, "Request marked as Declined.", Toast.LENGTH_SHORT).show();
+                })
                 .addOnFailureListener(e -> Toast.makeText(this, "Failed to decline request.", Toast.LENGTH_SHORT).show());
     }
 
@@ -289,11 +308,16 @@ public class RondaRequestOfficialActivity extends AppCompatActivity {
         if (request.getDocumentId() == null) return;
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", "Completed");
-        updates.put("updated_at", Timestamp.now());
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
 
         db.collection("ronda_request").document(request.getDocumentId())
                 .update(updates)
-                .addOnSuccessListener(aVoid -> Toast.makeText(this, "Request marked as Completed.", Toast.LENGTH_SHORT).show())
+                .addOnSuccessListener(aVoid -> {
+                    AuditLogHelper.write("complete", "ronda_request", request.getDocumentId());
+                    Toast.makeText(this, "Request marked as Completed.", Toast.LENGTH_SHORT).show();
+                })
                 .addOnFailureListener(e -> Toast.makeText(this, "Failed to complete request.", Toast.LENGTH_SHORT).show());
     }
 }

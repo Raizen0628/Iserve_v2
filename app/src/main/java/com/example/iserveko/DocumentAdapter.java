@@ -61,12 +61,36 @@ public class DocumentAdapter extends RecyclerView.Adapter<DocumentAdapter.Docume
         DocumentRequest request = filteredList.get(position);
 
         holder.txtDocType.setText("📄 " + request.getDocumentType());
-        holder.txtResidentName.setText("👤 Resident: " + request.getFullName());
+        holder.txtResidentName.setText("👤 Resident: " + (request.getFullName().isEmpty() ? "Resident" : request.getFullName()));
         holder.txtResidentEmail.setText("📧 Email: " + request.getResidentEmail());
         holder.txtPurpose.setText("Purpose: " + request.getPurpose());
         holder.txtSpecificDetails.setText("Details: " + request.getSpecificDetails());
-        holder.txtAddressContact.setText("Address: " + request.getAddress() + " | Contact: " + request.getContactNumber());
+        String addr = request.getAddress();
+        String mobile = request.getMobileNumber();
+        holder.txtAddressContact.setText("Address: " + (addr.isEmpty() ? "N/A" : addr)
+                + " | Mobile: " + (mobile.isEmpty() ? "N/A" : mobile));
         holder.txtRequestDate.setText("Requested on: " + request.getRequestDate());
+
+        String docTag = request.getDocumentId() != null ? request.getDocumentId() : String.valueOf(position);
+        holder.itemView.setTag(docTag);
+        if (isOfficial && (addr.isEmpty() || mobile.isEmpty() || request.getFullName().isEmpty())
+                && !request.getResidentUid().isEmpty()) {
+            UserProfileRepository.fetchResidentProfileForRequest(request.getResidentUid(), profile -> {
+                if (!docTag.equals(holder.itemView.getTag())) return;
+                String fetchedAddr = UserProfileRepository.getString(profile, "address");
+                String fetchedMobile = UserProfileRepository.getString(profile, "mobileNumber");
+                String fetchedName = UserProfileRepository.getString(profile, "fullName");
+                if (request.getAddress().isEmpty() && !fetchedAddr.isEmpty()) request.setAddress(fetchedAddr);
+                if (request.getMobileNumber().isEmpty() && !fetchedMobile.isEmpty()) request.setMobileNumber(fetchedMobile);
+                if (request.getFullName().isEmpty() && !fetchedName.isEmpty()) request.setFullName(fetchedName);
+
+                String updatedAddr = request.getAddress();
+                String updatedMobile = request.getMobileNumber();
+                holder.txtResidentName.setText("👤 Resident: " + (request.getFullName().isEmpty() ? "Resident" : request.getFullName()));
+                holder.txtAddressContact.setText("Address: " + (updatedAddr.isEmpty() ? "N/A" : updatedAddr)
+                        + " | Mobile: " + (updatedMobile.isEmpty() ? "N/A" : updatedMobile));
+            });
+        }
 
         String status = request.getStatus();
         StatusColorUtil.applyBadge(holder.txtStatusBadge, status);

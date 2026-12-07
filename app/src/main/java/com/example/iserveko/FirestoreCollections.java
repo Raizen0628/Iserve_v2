@@ -9,6 +9,8 @@ public final class FirestoreCollections {
     public static final String COMPLAINTS = "Complaints";
     public static final String REPORTS = "Reports";
     public static final String ANNOUNCEMENTS = "announcements";
+    public static final String AUDIT_LOGS = "audit_logs";
+    public static final String EMERGENCY_CONTACTS = "emergency_contacts";
 
     private FirestoreCollections() {}
 }

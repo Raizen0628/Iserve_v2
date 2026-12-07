@@ -53,6 +53,7 @@ public class MeetingOfficialActivity extends AppCompatActivity {
         super.onCreate(state);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_meeting_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
@@ -60,6 +61,8 @@ public class MeetingOfficialActivity extends AppCompatActivity {
         });
 
         db = FirebaseFirestore.getInstance();
+        String requestedStatus = getIntent().getStringExtra("STATUS_FILTER");
+        if (requestedStatus != null && !requestedStatus.isEmpty()) filter = requestedStatus;
         loadOfficialProfile();
 
         findViewById(R.id.meetingBack).setOnClickListener(v -> finish());
@@ -77,12 +80,12 @@ public class MeetingOfficialActivity extends AppCompatActivity {
         refresh = findViewById(R.id.meetingRefresh);
         refresh.setOnRefreshListener(this::startRealtimeListener);
         ChipGroup chips = findViewById(R.id.meetingStatusChips);
-        chips.check(R.id.meetingChipAll);
+        chips.check("Pending".equals(filter) ? R.id.meetingChipPending : R.id.meetingChipAll);
         chips.setOnCheckedStateChangeListener((group, ids) -> {
             if (ids.contains(R.id.meetingChipPending)) filter = "Pending";
             else if (ids.contains(R.id.meetingChipApproved)) filter = "Approved";
-            else if (ids.contains(R.id.meetingChipDeclined)) filter = "Declined";
-            else if (ids.contains(R.id.meetingChipReschedule)) filter = "Reschedule Proposed";
+            else if (ids.contains(R.id.meetingChipDeclined)) filter = "Rejected";
+            else if (ids.contains(R.id.meetingChipReschedule)) filter = "Pending";
             else if (ids.contains(R.id.meetingChipCancelled)) filter = "Cancelled";
             else filter = "All";
             adapter.filterByStatus(filter);
@@ -172,15 +175,18 @@ public class MeetingOfficialActivity extends AppCompatActivity {
         String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
 
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", status);
-        updates.put("remarks", remarks);
-        updates.put("decidedBy", officialFullName);
-        updates.put("decidedAt", nowStr);
+        updates.put("status", "Declined".equals(status) ? "Rejected" : status);
+        updates.put("officialRemarks", remarks);
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
 
         db.collection("meeting_requests").document(request.getDocumentId())
                 .update(updates)
                 .addOnSuccessListener(aVoid -> {
                     if (isFinishing() || isDestroyed()) return;
+                    AuditLogHelper.write("Rejected".equals(status) ? "reject" : "approve",
+                            "meeting_requests", request.getDocumentId());
                     Toast.makeText(this, R.string.meeting_status_updated, Toast.LENGTH_SHORT).show();
                 })
                 .addOnFailureListener(e -> {
@@ -235,17 +241,19 @@ public class MeetingOfficialActivity extends AppCompatActivity {
         String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
 
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", "Reschedule Proposed");
+        updates.put("status", "Pending");
         updates.put("proposedDate", proposedDate);
         updates.put("proposedTime", proposedTime);
         updates.put("rescheduleCount", request.getRescheduleCount() + 1);
-        updates.put("decidedBy", officialFullName);
-        updates.put("decidedAt", nowStr);
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
 
         db.collection("meeting_requests").document(request.getDocumentId())
                 .update(updates)
                 .addOnSuccessListener(aVoid -> {
                     if (isFinishing() || isDestroyed()) return;
+                    AuditLogHelper.write("update", "meeting_requests", request.getDocumentId());
                     Toast.makeText(this, "Reschedule proposed to resident!", Toast.LENGTH_SHORT).show();
                 })
                 .addOnFailureListener(e -> {
@@ -272,9 +280,10 @@ public class MeetingOfficialActivity extends AppCompatActivity {
                     List<MeetingRequest> requests = new ArrayList<>();
                     if (snapshot != null) {
                         for (QueryDocumentSnapshot doc : snapshot) {
-                            MeetingRequest req = doc.toObject(MeetingRequest.class);
-                            req.setDocumentId(doc.getId());
-                            requests.add(req);
+                            MeetingRequest req = MeetingRequest.fromDocument(doc);
+                            if (req != null) {
+                                requests.add(req);
+                            }
                         }
                     }
                     adapter.submitList(requests);

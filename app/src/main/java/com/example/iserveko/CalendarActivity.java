@@ -19,7 +19,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import java.text.SimpleDateFormat;
@@ -47,6 +49,7 @@ public class CalendarActivity extends AppCompatActivity {
         super.onCreate(savedState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_calendar);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
@@ -111,6 +114,7 @@ public class CalendarActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        ListStateHelper.loading(empty);
         loadEvents();
     }
 
@@ -177,52 +181,93 @@ public class CalendarActivity extends AppCompatActivity {
     private void loadEvents() {
         FirebaseFirestore db = FirebaseFirestore.getInstance();
         List<CalendarEvent> loaded = new ArrayList<>();
+        String uid = FirebaseAuth.getInstance().getCurrentUser() == null
+                ? "" : FirebaseAuth.getInstance().getCurrentUser().getUid();
 
         db.collection("announcements").get().addOnSuccessListener(annSnapshot -> {
             for (QueryDocumentSnapshot doc : annSnapshot) {
                 Announcement ann = doc.toObject(Announcement.class);
                 String date = ann.getEventDate();
                 if (date != null && !date.trim().isEmpty()) {
-                    loaded.add(new CalendarEvent(ann.getId(), ann.getTitle(),
-                            ann.getDescription(), normalizeDate(date), ann.getEventTime(),
+                    loaded.add(new CalendarEvent(ann.getId(), ann.getTitle(), ann.getDescription(),
+                            normalizeDate(date), ann.getEventTime(),
                             CalendarEvent.TYPE_ANNOUNCEMENT, ""));
                 }
             }
 
-            db.collection("meeting_requests")
-                    .whereEqualTo("status", "Approved")
-                    .get()
-                    .addOnSuccessListener(meetSnapshot -> {
-                        for (QueryDocumentSnapshot doc : meetSnapshot) {
-                            MeetingRequest meet = doc.toObject(MeetingRequest.class);
-                            String date = meet.getMeetingDate();
-                            if (date != null && !date.trim().isEmpty()) {
-                                String name = meet.getResidentName();
-                                String purpose = meet.getPurpose();
-                                String title = purpose == null || purpose.trim().isEmpty()
-                                        ? getString(R.string.calendar_type_meeting) : purpose;
-                                loaded.add(new CalendarEvent(meet.getId(), title, "",
-                                        normalizeDate(date), meet.getMeetingTime(),
-                                        CalendarEvent.TYPE_MEETING, name == null ? "" : name));
-                            }
-                        }
+            com.google.firebase.firestore.Query meetings = db.collection("meeting_requests")
+                    .whereEqualTo("status", "Approved");
+            if (!official) meetings = meetings.whereEqualTo("residentUid", uid);
 
-                        if (isFinishing() || isDestroyed()) return;
-                        allEvents.clear();
-                        allEvents.addAll(loaded);
-                        eventsByDate.clear();
-                        for (CalendarEvent event : allEvents) {
-                            List<CalendarEvent> dayEvents = eventsByDate.get(event.getDate());
-                            if (dayEvents == null) {
-                                dayEvents = new ArrayList<>();
-                                eventsByDate.put(event.getDate(), dayEvents);
-                            }
-                            dayEvents.add(event);
+            meetings.get().addOnSuccessListener(meetSnapshot -> {
+                for (QueryDocumentSnapshot doc : meetSnapshot) {
+                    MeetingRequest meet = MeetingRequest.fromDocument(doc);
+                    if (meet == null) continue;
+                    String date = meet.getMeetingDate();
+                    if (date != null && !date.trim().isEmpty()) {
+                        String purpose = meet.getPurpose();
+                        String title = purpose == null || purpose.trim().isEmpty()
+                                ? getString(R.string.calendar_type_meeting) : purpose;
+                        loaded.add(new CalendarEvent(meet.getId(), title, "",
+                                normalizeDate(date), meet.getMeetingTime(),
+                                CalendarEvent.TYPE_MEETING, meet.getResidentName()));
+                    }
+                }
+
+                com.google.firebase.firestore.Query ronda = db.collection("ronda_request")
+                        .whereEqualTo("status", "Approved");
+                if (!official) ronda = ronda.whereEqualTo("uid", uid);
+
+                ronda.get().addOnSuccessListener(rondaSnapshot -> {
+                    for (QueryDocumentSnapshot doc : rondaSnapshot) {
+                        RondaRequest request = doc.toObject(RondaRequest.class);
+                        String date = request.getRequestDate();
+                        if (date != null && !date.trim().isEmpty()) {
+                            loaded.add(new CalendarEvent(request.getRondaId(),
+                                    request.getReason(), request.getNotes(),
+                                    normalizeDate(date), request.getRequestTime(),
+                                    CalendarEvent.TYPE_MEETING, request.getResidentName()));
                         }
-                        renderCalendar();
-                    })
-                    .addOnFailureListener(e -> Log.e("Firestore", "Failed to load calendar meetings", e));
-        }).addOnFailureListener(e -> Log.e("Firestore", "Failed to load calendar announcements", e));
+                    }
+                    finishLoadingEvents(loaded);
+                }).addOnFailureListener(e -> {
+                    handleCalendarFailure(e);
+                    finishLoadingEvents(loaded);
+                });
+            }).addOnFailureListener(e -> {
+                handleCalendarFailure(e);
+                finishLoadingEvents(loaded);
+            });
+        }).addOnFailureListener(this::handleCalendarFailure);
+    }
+
+    private void finishLoadingEvents(List<CalendarEvent> loaded) {
+        if (isFinishing() || isDestroyed()) return;
+        allEvents.clear();
+        allEvents.addAll(loaded);
+        eventsByDate.clear();
+        for (CalendarEvent event : allEvents) {
+            List<CalendarEvent> dayEvents = eventsByDate.get(event.getDate());
+            if (dayEvents == null) {
+                dayEvents = new ArrayList<>();
+                eventsByDate.put(event.getDate(), dayEvents);
+            }
+            dayEvents.add(event);
+        }
+        renderCalendar();
+    }
+
+    private void handleCalendarFailure(Exception error) {
+        Log.e("Calendar", error == null ? "Calendar load failed" : error.getMessage(), error);
+        if (isFinishing() || isDestroyed()) return;
+        if (error instanceof FirebaseFirestoreException
+                && ((FirebaseFirestoreException) error).getCode()
+                == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            ListStateHelper.empty(empty, getString(R.string.calendar_no_events));
+        } else {
+            ListStateHelper.empty(empty, "No internet connection. Tap Retry.");
+            empty.setOnClickListener(v -> loadEvents());
+        }
     }
 
     private void showEventDetails(CalendarEvent event) {

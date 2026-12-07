@@ -39,6 +39,7 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.resident_directory);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -60,6 +61,9 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
 
         recyclerView = findViewById(R.id.recyclerViewResidents);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
+        recyclerView.setClipToPadding(false);
+        int bottomPadding = Math.round(72 * getResources().getDisplayMetrics().density);
+        recyclerView.setPadding(0, 0, 0, bottomPadding);
 
         inputSearch.addTextChangedListener(new TextWatcher() {
             @Override
@@ -145,8 +149,28 @@ public class ResidentDirectoryActivity extends AppCompatActivity {
                             if (role == null) role = "resident";
 
                             if ("resident".equalsIgnoreCase(role)) {
-                                ResidentUser user = doc.toObject(ResidentUser.class);
+                                ResidentUser user;
+                                try {
+                                    user = doc.toObject(ResidentUser.class);
+                                } catch (Exception e) {
+                                    Log.w("Directory", "Fallback mapping for user doc " + doc.getId(), e);
+                                    user = new ResidentUser();
+                                    user.setFullName(UserProfileRepository.extractFullName(doc));
+                                    user.setEmail(doc.getString("email"));
+                                    user.setMobileNumber(UserProfileRepository.extractMobileNumber(doc));
+                                    user.setRole(role);
+                                    user.setProfilePhotoUrl(doc.getString("profilePhotoUrl"));
+                                }
                                 user.setDocumentId(doc.getId());
+                                if (user.getAddress().isEmpty()) {
+                                    String fallbackAddress = UserProfileRepository.extractAddress(doc);
+                                    if (!fallbackAddress.isEmpty()) {
+                                        user.setAddress(fallbackAddress);
+                                    }
+                                }
+                                if (BuildConfig.DEBUG) {
+                                    Log.d("Directory", "Loaded resident profile for directory");
+                                }
                                 list.add(user);
                             }
                         }

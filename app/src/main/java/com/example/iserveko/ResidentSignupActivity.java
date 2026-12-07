@@ -79,6 +79,7 @@ public class ResidentSignupActivity extends AppCompatActivity {
 
         if (first.isEmpty() || last.isEmpty() || email.isEmpty() || mobileRaw.isEmpty() || address.isEmpty() || pass.isEmpty() || confirm.isEmpty()) {
             Toast.makeText(this, "Please fill in all required fields", Toast.LENGTH_SHORT).show();
+            if (address.isEmpty()) addressInput.setError("Address is required");
             return;
         }
 
@@ -92,6 +93,12 @@ public class ResidentSignupActivity extends AppCompatActivity {
         if (mobile == null) {
             mobileInput.setError("Enter a valid PH mobile number (e.g. 09XXXXXXXXX or +639XXXXXXXXX)");
             mobileInput.requestFocus();
+            return;
+        }
+
+        if (address.length() < 8) {
+            addressInput.setError("Address is required and must be at least 8 characters");
+            addressInput.requestFocus();
             return;
         }
 
@@ -169,15 +176,7 @@ public class ResidentSignupActivity extends AppCompatActivity {
     }
 
     private String normalizePhone(String raw) {
-        if (raw == null) return null;
-        String rawPhone = raw.trim();
-        String phone = rawPhone.startsWith("0") ? "+63" + rawPhone.substring(1) : rawPhone;
-        if (!phone.startsWith("+")) {
-            if (phone.startsWith("63")) phone = "+" + phone;
-            else phone = "+63" + phone;
-        }
-        if (phone.matches("\\+639\\d{9}")) return phone;
-        return null;
+        return UserProfileRepository.normalizeMobileNumber(raw);
     }
 
     private void setLoading(boolean loading) {

@@ -1,0 +1,166 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isApprovedOfficial() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "barangay_official"
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApprovedOfficial == true;
+    }
+
+    function isOwner(data) {
+      return signedIn() && data.uid == request.auth.uid;
+    }
+
+    function validStatus(status) {
+      return status in [
+        "Pending",
+        "Approved",
+        "Rejected",
+        "Ready",
+        "Completed",
+        "Cancelled"
+      ];
+    }
+
+    function requestCreateIsValid() {
+      return request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == "Pending"
+        && validStatus(request.resource.data.status)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    function residentUpdateIsValid() {
+      return isOwner(resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.officialRemarks == resource.data.officialRemarks
+        && request.resource.data.updatedBy == resource.data.updatedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt is timestamp
+        && (
+          (resource.data.status == "Pending" && request.resource.data.status == "Cancelled")
+          || (
+            request.resource.data.status == resource.data.status
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["resident_lat", "resident_lng", "lastLocationUpdate", "updatedAt"])
+          )
+        )
+        && validStatus(request.resource.data.status);
+    }
+
+    function officialUpdateIsValid() {
+      return request.resource.data.uid == resource.data.uid
+        && validStatus(request.resource.data.status)
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    // User profiles: users may read their own profile; approved officials manage profiles.
+    // A user cannot change their own role or approval state.
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isApprovedOfficial());
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role in ["resident", "barangay_official"]
+        && request.resource.data.isApprovedOfficial == false;
+      allow update: if isApprovedOfficial()
+        || (signedIn() && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["fullName", "email", "mobileNumber", "phone", "address",
+              "updatedAt", "lastLoginAt", "emailVerified", "twoFactorEnabled"]));
+      allow delete: if isApprovedOfficial();
+    }
+
+    // Resident-owned requests: residents create pending requests and read only their own.
+    // Approved officials can read, create, update, and delete all requests.
+    match /Complaints/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+    }
+
+    match /Reports/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+    }
+
+    match /ronda_request/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+
+      // Media is accessible only to the request owner or an approved official.
+      match /media/{mediaId} {
+        allow read, write: if isApprovedOfficial()
+          || (signedIn() && get(/databases/$(database)/documents/ronda_request/$(requestId)).data.uid == request.auth.uid);
+      }
+    }
+
+    match /borrow_requests/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+    }
+
+    match /meeting_requests/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+    }
+
+    match /document_requests/{requestId} {
+      allow read: if isApprovedOfficial() || isOwner(resource.data);
+      allow create: if (isApprovedOfficial() || signedIn()) && requestCreateIsValid();
+      allow update: if (isApprovedOfficial() && officialUpdateIsValid())
+        || (signedIn() && residentUpdateIsValid());
+      allow delete: if isApprovedOfficial();
+
+      // Media is accessible only to the request owner or an approved official.
+      match /media/{mediaId} {
+        allow read, write: if isApprovedOfficial()
+          || (signedIn() && get(/databases/$(database)/documents/document_requests/$(requestId)).data.uid == request.auth.uid);
+      }
+    }
+
+    // Media for complaints and reports is accessible only to the parent owner or official.
+    match /{collectionName}/{requestId}/media/{mediaId} {
+      allow read, write: if isApprovedOfficial()
+        || (signedIn()
+          && collectionName in ["Complaints", "Reports"]
+          && get(/databases/$(database)/documents/$(collectionName)/$(requestId)).data.uid == request.auth.uid);
+    }
+
+    // Emergency hotlines are readable by signed-in users; only approved officials manage them.
+    match /emergency_contacts/{contactId} {
+      allow read: if signedIn();
+      allow write: if isApprovedOfficial();
+    }
+
+    // Stock is readable by signed-in users and writable only by approved officials.
+    match /borrow_stock/{stockId} {
+      allow read: if signedIn();
+      allow write: if isApprovedOfficial();
+    }
+
+    // All unspecified documents and subcollections are denied by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

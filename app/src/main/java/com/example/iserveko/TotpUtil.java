@@ -26,12 +26,16 @@ public final class TotpUtil {
      * @param code         6-digit code entered by the user
      */
     public static boolean isValidTotp(String base32Secret, String code) {
+        return isValidTotpAtTime(base32Secret, code, System.currentTimeMillis());
+    }
+
+    static boolean isValidTotpAtTime(String base32Secret, String code, long timeMillis) {
         if (base32Secret == null || base32Secret.isEmpty() || code == null || code.length() != DIGITS) {
             return false;
         }
         try {
             byte[] keyBytes = base32Decode(base32Secret.trim().toUpperCase().replace(" ", ""));
-            long timeStep = System.currentTimeMillis() / 1000L / STEP_SECONDS;
+            long timeStep = timeMillis / 1000L / STEP_SECONDS;
 
             for (int i = -WINDOW; i <= WINDOW; i++) {
                 String expected = generateTotp(keyBytes, timeStep + i);

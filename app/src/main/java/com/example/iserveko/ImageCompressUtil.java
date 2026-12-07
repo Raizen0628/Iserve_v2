@@ -3,40 +3,30 @@ package com.example.iserveko;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.ImageDecoder;
 import android.net.Uri;
-import android.os.Build;
-import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+
+import com.example.iserveko.utils.ImageUtils;
 
 import java.io.ByteArrayOutputStream;
 
 /**
- * Utility for compressing images on-device for Spark plan (target <= 150 KB, max width 1080px, Base64).
+ * Utility for compressing images on-device to upright JPEG Base64 strings.
  */
 public final class ImageCompressUtil {
     private static final String TAG = "ImageCompressUtil";
-    private static final int MAX_WIDTH = 800;
+    private static final int MAX_WIDTH = ImageUtils.EVIDENCE_MAX_DIM;
     private static final int TARGET_MAX_BYTES = 150 * 1024; // 150 KB
 
     private ImageCompressUtil() {}
 
     /**
-     * Compresses image from Uri to a JPEG Base64 string <= 150KB, max width 1080px.
+     * Decodes image upright using EXIF orientation and compresses to JPEG Base64.
      */
     public static String compressUriToBase64(Context context, Uri uri) {
         try {
-            Bitmap bitmap;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ImageDecoder.Source source = ImageDecoder.createSource(context.getContentResolver(), uri);
-                bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, s) -> decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
-            } else {
-                bitmap = MediaStore.Images.Media.getBitmap(context.getContentResolver(), uri);
-            }
-            if (bitmap == null) return null;
-
-            return compressBitmapToBase64(bitmap);
+            return ImageUtils.uriToBase64(context, uri, ImageUtils.EVIDENCE_MAX_DIM, ImageUtils.EVIDENCE_QUALITY);
         } catch (Exception e) {
             Log.e(TAG, "Error compressing photo: " + e.getMessage(), e);
             return null;
@@ -44,7 +34,7 @@ public final class ImageCompressUtil {
     }
 
     /**
-     * Scales bitmap to max width 1080 and compresses targeting <= 150 KB.
+     * Scales bitmap to max width 1024 and compresses targeting <= 150 KB.
      */
     public static String compressBitmapToBase64(Bitmap bitmap) {
         try {
@@ -78,14 +68,7 @@ public final class ImageCompressUtil {
 
     public static String compressProfileUriToBase64(Context context, Uri uri) {
         try {
-            Bitmap bitmap;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ImageDecoder.Source source = ImageDecoder.createSource(context.getContentResolver(), uri);
-                bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, s) -> decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
-            } else {
-                bitmap = MediaStore.Images.Media.getBitmap(context.getContentResolver(), uri);
-            }
-            return bitmap == null ? null : compressProfileBitmapToBase64(bitmap);
+            return ImageUtils.uriToBase64(context, uri, ImageUtils.PROFILE_MAX_DIM, ImageUtils.PROFILE_QUALITY);
         } catch (Exception e) {
             Log.e(TAG, "Error compressing profile photo", e);
             return null;

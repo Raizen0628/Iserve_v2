@@ -35,11 +35,14 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.example.iserveko.utils.ImageUtils;
 
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationServices;
@@ -125,6 +128,9 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
 
     private ListenerRegistration listenerRegistration;
     private ActivityResultLauncher<String> photoPickerLauncher;
+    private ActivityResultLauncher<Uri> cameraLauncher;
+    private ActivityResultLauncher<String> cameraPermissionLauncher;
+    private Uri pendingCameraUri;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -141,6 +147,7 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_ronda_request_resident);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -232,6 +239,35 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
     }
 
     private void setupPhotoPicker() {
+        cameraPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                granted -> {
+                    if (granted && pendingCameraUri != null) {
+                        cameraLauncher.launch(pendingCameraUri);
+                    } else {
+                        if (pendingCameraUri != null) {
+                            getContentResolver().delete(pendingCameraUri, null, null);
+                        }
+                        pendingCameraUri = null;
+                    }
+                }
+        );
+
+        cameraLauncher = registerForActivityResult(
+                new ActivityResultContracts.TakePicture(),
+                success -> {
+                    if (success && pendingCameraUri != null) {
+                        if (selectedPhotoUris.size() < 3) {
+                            selectedPhotoUris.add(pendingCameraUri);
+                            renderPhotoPreviews();
+                        }
+                    } else if (pendingCameraUri != null) {
+                        getContentResolver().delete(pendingCameraUri, null, null);
+                    }
+                    pendingCameraUri = null;
+                }
+        );
+
         photoPickerLauncher = registerForActivityResult(
                 new ActivityResultContracts.GetMultipleContents(),
                 uris -> {
@@ -251,8 +287,32 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
                 Toast.makeText(this, "Maximum 3 photos allowed.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            photoPickerLauncher.launch("image/*");
+            new AlertDialog.Builder(this)
+                    .setItems(new String[]{"Camera", "Gallery"}, (dialog, which) -> {
+                        if (which == 0) {
+                            openCameraForRondaPhoto();
+                        } else {
+                            photoPickerLauncher.launch("image/*");
+                        }
+                    })
+                    .show();
         });
+    }
+
+    private void openCameraForRondaPhoto() {
+        try {
+            File photoFile = File.createTempFile("ronda_photo_", ".jpg", getCacheDir());
+            pendingCameraUri = FileProvider.getUriForFile(
+                    this, getPackageName() + ".fileprovider", photoFile);
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED) {
+                cameraLauncher.launch(pendingCameraUri);
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+            }
+        } catch (IOException e) {
+            Toast.makeText(this, "Unable to open camera.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void renderPhotoPreviews() {
@@ -264,7 +324,21 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
             ImageView img = view.findViewById(R.id.imgThumb);
             View btnRemove = view.findViewById(R.id.btnRemovePhoto);
 
-            img.setImageURI(uri);
+            img.setTag(uri);
+            executor.execute(() -> {
+                try {
+                    Bitmap preview = ImageUtils.decodeUpright(this, uri, 512);
+                    mainHandler.post(() -> {
+                        if (!isFinishing() && !isDestroyed() && uri.equals(img.getTag()) && preview != null) {
+                            img.setImageBitmap(preview);
+                        }
+                    });
+                } catch (IOException e) {
+                    Log.w(TAG, "Failed to decode ronda photo preview", e);
+                }
+            });
+            img.setOnClickListener(v -> showRondaPhotoPreview(uri));
+
             final int index = i;
             btnRemove.setOnClickListener(v -> {
                 selectedPhotoUris.remove(index);
@@ -272,6 +346,28 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
             });
             layoutPhotosContainer.addView(view);
         }
+    }
+
+    private void showRondaPhotoPreview(Uri uri) {
+        ImageView preview = new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(preview)
+                .setPositiveButton("Close", null)
+                .create();
+        dialog.show();
+        executor.execute(() -> {
+            try {
+                Bitmap bmp = ImageUtils.decodeUpright(this, uri, ImageUtils.EVIDENCE_MAX_DIM);
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && dialog.isShowing() && bmp != null) {
+                        preview.setImageBitmap(bmp);
+                    }
+                });
+            } catch (IOException e) {
+                Log.w(TAG, "Failed to decode full ronda preview", e);
+            }
+        });
     }
 
     private void deleteRecursively(File file) {
@@ -350,7 +446,7 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
             if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
                 new AlertDialog.Builder(this)
                         .setTitle("Location Permission Needed")
-                        .setMessage("IServeKo needs your precise GPS location to dispatch Barangay Tanod to the exact incident spot.")
+                        .setMessage("IServeKo needs your precise GPS location to dispatch patrol unit to the exact incident spot.")
                         .setPositiveButton("Grant", (dialog, which) -> {
                             ActivityCompat.requestPermissions(this,
                                     new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
@@ -595,7 +691,7 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
         Date fiveMinsAgo = new Date(fiveMinutesAgoMillis);
 
         db.collection("ronda_request")
-                .whereEqualTo("resident_uid", residentUid)
+                .whereEqualTo("uid", residentUid)
                 .get()
                 .addOnSuccessListener(snapshot -> {
                     btnSubmit.setEnabled(true);
@@ -604,7 +700,7 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
 
                     for (QueryDocumentSnapshot doc : snapshot) {
                         String st = doc.getString("status");
-                        if ("Pending".equalsIgnoreCase(st) || "Dispatched".equalsIgnoreCase(st) || "On-Site".equalsIgnoreCase(st)) {
+                        if ("Pending".equalsIgnoreCase(st) || "Approved".equalsIgnoreCase(st)) {
                             hasActive = true;
                             break;
                         }
@@ -668,13 +764,10 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
 
         Map<String, Object> data = new HashMap<>();
         data.put("uid", residentUid);
-        data.put("resident_uid", residentUid);
         data.put("residentName", residentName);
-        data.put("resident_name", residentName);
+        data.put("mobileNumber", residentMobile);
         data.put("phone", residentMobile);
-        data.put("resident_phone", residentMobile);
         data.put("address", residentAddress);
-        data.put("resident_address", residentAddress);
         data.put("resident_email", currentEmail);
 
         data.put("reason", reason);
@@ -691,52 +784,57 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
         data.put("status", "Pending");
         data.put("createdAt", FieldValue.serverTimestamp());
         data.put("updatedAt", FieldValue.serverTimestamp());
+        data.put("updatedBy", residentUid);
         data.put("lastLocationUpdate", FieldValue.serverTimestamp());
         data.put("request_time", nowTimeStr);
         data.put("officialRemarks", "");
 
-        db.collection("ronda_request").add(data)
-                .addOnSuccessListener(documentReference -> {
-                    String reqId = documentReference.getId();
-                    uploadPhotosSubcollection(reqId, selectedPhotoUris);
-
-                    // Start Scoped live tracking
-                    RondaTrackingService.start(this, reqId);
-
-                    Toast.makeText(this, "Ronda patrol request dispatched!", Toast.LENGTH_SHORT).show();
-
-                    // Open Live Status Screen
-                    Intent intent = new Intent(this, RondaStatusActivity.class);
-                    intent.putExtra("REQUEST_ID", reqId);
-                    startActivity(intent);
-                    finish();
-                })
-                .addOnFailureListener(e -> {
-                    btnSubmit.setEnabled(true);
-                    btnSubmit.setText("Submit Ronda Request");
-                    Log.e(TAG, "Submission failed", e);
-                    Toast.makeText(this, "Failed to submit ronda request: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
+        uploadRondaPhotos(selectedPhotoUris, urls -> {
+            data.put("photoUrls", urls);
+            db.collection("ronda_request").add(data)
+                    .addOnSuccessListener(documentReference -> {
+                        String reqId = documentReference.getId();
+                        RondaTrackingService.start(this, reqId);
+                        Toast.makeText(this, "Ronda patrol request dispatched!", Toast.LENGTH_SHORT).show();
+                        Intent intent = new Intent(this, RondaStatusActivity.class);
+                        intent.putExtra("REQUEST_ID", reqId);
+                        startActivity(intent);
+                        finish();
+                    })
+                    .addOnFailureListener(e -> {
+                        btnSubmit.setEnabled(true);
+                        btnSubmit.setText("Submit Ronda Request");
+                        Log.e(TAG, "Submission failed", e);
+                        Toast.makeText(this, "Failed to submit ronda request.", Toast.LENGTH_LONG).show();
+                    });
+        }, message -> {
+            btnSubmit.setEnabled(true);
+            btnSubmit.setText("Submit Ronda Request");
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
-    private void uploadPhotosSubcollection(String reqId, List<Uri> photoUris) {
-        if (photoUris == null || photoUris.isEmpty()) return;
+    private interface PhotoUploadCallback { void onSuccess(List<String> urls); }
+    private interface PhotoFailureCallback { void onFailure(String message); }
 
-        executor.execute(() -> {
-            for (Uri uri : photoUris) {
-                String base64 = ImageCompressUtil.compressUriToBase64(this, uri);
-                if (base64 != null) {
-                    Map<String, Object> photoDoc = new HashMap<>();
-                    photoDoc.put("base64", base64);
-                    photoDoc.put("type", "evidence");
-                    photoDoc.put("uploadedBy", residentUid);
-                    photoDoc.put("createdAt", FieldValue.serverTimestamp());
+    private void uploadRondaPhotos(List<Uri> photoUris, PhotoUploadCallback success,
+                                   PhotoFailureCallback failure) {
+        if (photoUris == null || photoUris.isEmpty()) { success.onSuccess(new ArrayList<>()); return; }
+        uploadNextRondaPhoto(new ArrayList<>(photoUris), 0, new ArrayList<>(), success, failure);
+    }
 
-                    db.collection("ronda_request").document(reqId)
-                            .collection("media").add(photoDoc);
-                }
-            }
-        });
+    private void uploadNextRondaPhoto(List<Uri> photos, int index, List<String> urls,
+                                      PhotoUploadCallback success, PhotoFailureCallback failure) {
+        if (index >= photos.size()) { success.onSuccess(urls); return; }
+        String path = residentUid + "/" + System.currentTimeMillis() + "_" + index + ".jpg";
+        SupabaseStorage.uploadImage(this, photos.get(index), "ronda_request", path,
+                new SupabaseStorage.Callback() {
+                    @Override public void onSuccess(String publicUrl) {
+                        urls.add(publicUrl);
+                        uploadNextRondaPhoto(photos, index + 1, urls, success, failure);
+                    }
+                    @Override public void onFailure(String message, Exception cause) { failure.onFailure(message); }
+                });
     }
 
     private void loadResidentProfile() {
@@ -745,20 +843,14 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
                     .addOnSuccessListener(doc -> {
                         if (isFinishing() || isDestroyed()) return;
                         if (doc.exists()) {
-                            String name = doc.getString("fullName");
-                            if (name == null || name.isEmpty()) name = doc.getString("first_name");
-                            if (name != null && !name.isEmpty()) residentName = name;
+                            String name = UserProfileRepository.extractFullName(doc);
+                            if (!name.isEmpty()) residentName = name;
 
                             String email = doc.getString("email");
                             if (email != null && !email.isEmpty()) currentEmail = email;
 
-                            String mobile = doc.getString("phone");
-                            if (mobile == null || mobile.isEmpty()) mobile = doc.getString("mobile");
-                            residentMobile = mobile != null ? mobile : "";
-
-                            String address = doc.getString("address");
-                            if (address == null || address.isEmpty()) address = doc.getString("Address");
-                            residentAddress = address != null ? address : "";
+                            residentMobile = UserProfileRepository.extractMobileNumber(doc);
+                            residentAddress = UserProfileRepository.extractAddress(doc);
 
                             Boolean verified = doc.getBoolean("phoneVerified");
                             if (verified != null) {
@@ -789,7 +881,7 @@ public class RondaRequestResidentActivity extends AppCompatActivity {
         if (listenerRegistration != null) listenerRegistration.remove();
 
         listenerRegistration = db.collection("ronda_request")
-                .whereEqualTo("resident_uid", residentUid)
+                .whereEqualTo("uid", residentUid)
                 .addSnapshotListener((snapshot, error) -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (error != null) {

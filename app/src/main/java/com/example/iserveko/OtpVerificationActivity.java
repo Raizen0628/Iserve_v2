@@ -153,8 +153,12 @@ public class OtpVerificationActivity extends AppCompatActivity {
         userData.put("fullName", fullName != null ? fullName : "");
         userData.put("email", email != null ? email : "");
         userData.put("phone", phone != null ? phone : "");
+        userData.put("mobileNumber", phone != null ? phone : "");
         userData.put("role", roleStr);
         userData.put("address", "");
+        userData.put("emailVerified", false);
+        userData.put("isApprovedOfficial", false);
+        userData.put("twoFactorEnabled", false);
         userData.put("createdAt", FieldValue.serverTimestamp());
 
         db.collection("users").document(uid)

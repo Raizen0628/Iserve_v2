@@ -25,10 +25,10 @@ public class CalendarEvent {
     }
 
     public int getId() { return id; }
-    public String getTitle() { return title; }
-    public String getDescription() { return description; }
-    public String getDate() { return date; }
-    public String getTime() { return time; }
-    public String getType() { return type; }
-    public String getSubtitle() { return subtitle; }
+    public String getTitle() { return title == null || title.trim().isEmpty() ? "Event" : title; }
+    public String getDescription() { return description == null ? "" : description; }
+    public String getDate() { return date == null ? "" : date; }
+    public String getTime() { return time == null ? "" : time; }
+    public String getType() { return type == null || type.trim().isEmpty() ? TYPE_ANNOUNCEMENT : type; }
+    public String getSubtitle() { return subtitle == null ? "" : subtitle; }
 }

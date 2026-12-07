@@ -15,4 +15,15 @@
 local.properties
 keystore.properties
 *.jks
+*.keystore
+*.apk
+*.aab
+**/google-services.json
+**/db_backup*
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+**/*.bak
 

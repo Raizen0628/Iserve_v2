@@ -55,6 +55,7 @@ public class BorrowOfficialActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_borrow_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -69,6 +70,8 @@ public class BorrowOfficialActivity extends AppCompatActivity {
         }
 
         db = FirebaseFirestore.getInstance();
+        String requestedStatus = getIntent().getStringExtra("STATUS_FILTER");
+        if (requestedStatus != null && !requestedStatus.isEmpty()) currentSelectedStatus = requestedStatus;
 
         chipGroupStatus = findViewById(R.id.chipGroupStatus);
         recyclerView = findViewById(R.id.recyclerViewBorrowRequests);
@@ -84,9 +87,9 @@ public class BorrowOfficialActivity extends AppCompatActivity {
             } else if (checkedIds.contains(R.id.chipApproved)) {
                 currentSelectedStatus = "Approved";
             } else if (checkedIds.contains(R.id.chipDeclined)) {
-                currentSelectedStatus = "Declined";
+                currentSelectedStatus = "Rejected";
             } else if (checkedIds.contains(R.id.chipReturned)) {
-                currentSelectedStatus = "Returned";
+                currentSelectedStatus = "Completed";
             } else {
                 currentSelectedStatus = "All";
             }
@@ -241,6 +244,7 @@ public class BorrowOfficialActivity extends AppCompatActivity {
                 return null;
             }).addOnSuccessListener(aVoid -> {
                 if (isFinishing() || isDestroyed()) return;
+                AuditLogHelper.write("stock_change", "borrow_stock", stockRef.getId());
                 Toast.makeText(this, "Stock updated successfully", Toast.LENGTH_SHORT).show();
             }).addOnFailureListener(e -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -380,18 +384,25 @@ public class BorrowOfficialActivity extends AppCompatActivity {
                 long reqTables = request.getTablesRequested();
                 long reqChairs = request.getChairsRequested();
 
-                if (tables < reqTables || chairs < reqChairs) {
+                if (!BorrowStockCalculator.canApprove(tables, reqTables)
+                        || !BorrowStockCalculator.canApprove(chairs, reqChairs)) {
                     throw new FirebaseFirestoreException("Not enough stock", FirebaseFirestoreException.Code.ABORTED);
                 }
 
                 Map<String, Object> updateMap = new HashMap<>();
-                updateMap.put(tKey, tables - reqTables);
-                updateMap.put(cKey, chairs - reqChairs);
+                updateMap.put(tKey, BorrowStockCalculator.afterApproval(tables, reqTables));
+                updateMap.put(cKey, BorrowStockCalculator.afterApproval(chairs, reqChairs));
                 transaction.set(stockRef, updateMap, com.google.firebase.firestore.SetOptions.merge());
-                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()), "status", "Approved", "remarks", "Approved by Official");
+                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()),
+                        "status", "Approved",
+                        "officialRemarks", "Approved by Official",
+                        "updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
                 return null;
             }).addOnSuccessListener(aVoid -> {
                 if (isFinishing() || isDestroyed()) return;
+                AuditLogHelper.write("approve", "borrow_requests", request.getDocumentId());
                 Toast.makeText(this, "Request approved", Toast.LENGTH_SHORT).show();
             }).addOnFailureListener(e -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -420,9 +431,14 @@ public class BorrowOfficialActivity extends AppCompatActivity {
 
     private void declineRequest(BorrowRequest request, String remarks) {
         db.collection("borrow_requests").document(request.getDocumentId())
-                .update("status", "Declined", "remarks", remarks)
+                .update("status", "Rejected",
+                        "officialRemarks", remarks,
+                        "updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "")
                 .addOnSuccessListener(aVoid -> {
                     if (isFinishing() || isDestroyed()) return;
+                    AuditLogHelper.write("reject", "borrow_requests", request.getDocumentId());
                     Toast.makeText(this, "Request declined", Toast.LENGTH_SHORT).show();
                 })
                 .addOnFailureListener(e -> {
@@ -468,13 +484,20 @@ public class BorrowOfficialActivity extends AppCompatActivity {
                 long reqChairs = request.getChairsRequested();
 
                 Map<String, Object> updateMap = new HashMap<>();
-                updateMap.put(tKey, tables + reqTables);
-                updateMap.put(cKey, chairs + reqChairs);
+                updateMap.put(tKey, BorrowStockCalculator.afterReturn(tables, reqTables));
+                updateMap.put(cKey, BorrowStockCalculator.afterReturn(chairs, reqChairs));
                 transaction.set(stockRef, updateMap, com.google.firebase.firestore.SetOptions.merge());
-                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()), "status", "Returned", "remarks", "Items Returned");
+                transaction.update(db.collection("borrow_requests").document(request.getDocumentId()),
+                        "status", "Completed",
+                        "officialRemarks", "Items Returned",
+                        "updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
                 return null;
             }).addOnSuccessListener(aVoid -> {
                 if (isFinishing() || isDestroyed()) return;
+                AuditLogHelper.write("stock_change", "borrow_stock", stockRef.getId());
+                AuditLogHelper.write("complete", "borrow_requests", request.getDocumentId());
                 Toast.makeText(this, "Marked as Returned", Toast.LENGTH_SHORT).show();
             }).addOnFailureListener(e -> {
                 if (isFinishing() || isDestroyed()) return;

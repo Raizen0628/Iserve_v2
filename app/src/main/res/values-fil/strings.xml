@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IServeKo</string>
+    <string name="no_internet_connection">Walang koneksyon sa internet</string>
+    <string name="meeting_empty">Wala pang meeting request.</string>
+    <string name="meeting_submit">Ipadala ang request</string>
+    <string name="meeting_submitting">Ipinapadala…</string>
+    <string name="meeting_required_fields">Ilagay ang pakay, petsa, at oras.</string>
+    <string name="meeting_submit_success">Naipadala ang meeting request.</string>
+    <string name="cancel">Kanselahin</string>
+    <string name="back_label">Bumalik</string>
+    <string name="profile_title">Profile ng Gumagamit</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_announcements">Mga Anunsyo</string>
+    <string name="nav_services">Mga Serbisyo</string>
+    <string name="nav_notifications">Mga Abiso</string>
+    <string name="nav_profile">Profile</string>
+</resources>

@@ -5,7 +5,8 @@ service cloud.firestore {
     // Helper function to check if user is an official
     function isOfficial() {
       return request.auth != null &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Official';
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'barangay_official' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApprovedOfficial == true;
     }
 
     // Helper function to check if user is the document owner
@@ -95,3 +96,4 @@ service cloud.firestore {
     }
   }
 }
+

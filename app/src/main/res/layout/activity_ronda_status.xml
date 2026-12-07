@@ -103,7 +103,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:gravity="center"
-                        android:text="Your patrol request has been received and is waiting for Barangay Tanod dispatch."
+                        android:text="Your patrol request has been received and is waiting for patrol unit dispatch."
                         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -212,7 +212,7 @@
                         android:layout_marginTop="4dp"
                         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                         android:textColor="?attr/colorOnSurface"
-                        tools:text="Assigned Unit: Tanod Ricardo" />
+                        tools:text="Assigned Unit: Patrol Ricardo" />
 
                     <TextView
                         android:id="@+id/txtRemarks"

@@ -39,7 +39,7 @@ public class SignUpActivity extends AppCompatActivity {
     private FirebaseFirestore db;
     private RadioGroup roleRadioGroup;
     private RadioButton radioResident, radioOfficial;
-    private EditText fullNameInput, emailInput, phoneInput, passwordInput, confirmPasswordInput;
+    private EditText fullNameInput, emailInput, phoneInput, addressInput, passwordInput, confirmPasswordInput;
     private Button btnRegister;
     private ProgressBar progressBar;
     private TextView btnBack;
@@ -66,6 +66,7 @@ public class SignUpActivity extends AppCompatActivity {
         fullNameInput = findViewById(R.id.fullNameInput);
         emailInput = findViewById(R.id.emailInput);
         phoneInput = findViewById(R.id.phoneInput);
+        addressInput = findViewById(R.id.addressInput);
         passwordInput = findViewById(R.id.passwordInput);
         confirmPasswordInput = findViewById(R.id.confirmPasswordInput);
         btnRegister = findViewById(R.id.btnRegister);
@@ -79,6 +80,7 @@ public class SignUpActivity extends AppCompatActivity {
         String name = fullNameInput.getText().toString().trim();
         String email = emailInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         String phoneRaw = phoneInput.getText().toString().trim();
+        String address = addressInput.getText().toString().trim();
         String password = passwordInput.getText().toString();
         String confirmPassword = confirmPasswordInput.getText().toString();
 
@@ -107,6 +109,13 @@ public class SignUpActivity extends AppCompatActivity {
             isValid = false;
         } else {
             phoneInput.setError(null);
+        }
+
+        if (address.isEmpty() || address.length() < 8) {
+            addressInput.setError("Address is required and must be at least 8 characters");
+            isValid = false;
+        } else {
+            addressInput.setError(null);
         }
 
         if (password.isEmpty()) {
@@ -154,6 +163,7 @@ public class SignUpActivity extends AppCompatActivity {
                     userData.put("fullName", name);
                     userData.put("email", email);
                     userData.put("mobileNumber", normalizedPhone);
+                    userData.put("address", address);
                     userData.put("emailVerified", false);
                     userData.put("twoFactorEnabled", false);
                     userData.put("accountStatus", "active");
@@ -167,7 +177,7 @@ public class SignUpActivity extends AppCompatActivity {
                                 setLoading(false);
                                 boolean isPendingOfficial = "barangay_official".equals(role);
                                 SessionManager.saveUserSession(
-                                        this, uid, name, email, "", normalizedPhone, false);
+                                        this, uid, name, email, address, normalizedPhone, false);
                                 SessionManager.setPendingOfficial(this, isPendingOfficial);
 
                                 if (isPendingOfficial) {
@@ -207,15 +217,7 @@ public class SignUpActivity extends AppCompatActivity {
     }
 
     private String normalizePhone(String raw) {
-        if (raw == null) return null;
-        String rawPhone = raw.trim();
-        String phone = rawPhone.startsWith("0") ? "+63" + rawPhone.substring(1) : rawPhone;
-        if (!phone.startsWith("+")) {
-            if (phone.startsWith("63")) phone = "+" + phone;
-            else phone = "+63" + phone;
-        }
-        if (phone.matches("\\+639\\d{9}")) return phone;
-        return null;
+        return UserProfileRepository.normalizeMobileNumber(raw);
     }
 
     private void setLoading(boolean loading) {
@@ -225,6 +227,7 @@ public class SignUpActivity extends AppCompatActivity {
         fullNameInput.setEnabled(!loading);
         emailInput.setEnabled(!loading);
         phoneInput.setEnabled(!loading);
+        addressInput.setEnabled(!loading);
         passwordInput.setEnabled(!loading);
         confirmPasswordInput.setEnabled(!loading);
         roleRadioGroup.setEnabled(!loading);

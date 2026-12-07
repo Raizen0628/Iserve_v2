@@ -73,6 +73,22 @@
                     android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                     android:textColor="@color/onSurfaceVariant"
                     tools:text="resident@iserveko.com" />
+
+                <TextView
+                    android:id="@+id/txtBorrowerMobile"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                    android:textColor="@color/onSurfaceVariant"
+                    tools:text="📞 Mobile: +639123456789" />
+
+                <TextView
+                    android:id="@+id/txtBorrowerAddress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                    android:textColor="@color/onSurfaceVariant"
+                    tools:text="🏠 Address: Barangay Sample" />
             </LinearLayout>
 
             <TextView

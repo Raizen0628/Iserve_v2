@@ -42,6 +42,7 @@ public class AnnouncementResidentActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_announcement_resident);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
@@ -136,7 +137,7 @@ public class AnnouncementResidentActivity extends AppCompatActivity {
                             list.add(ann);
                         }
                     }
-                    // Sort in memory by isPinned descending, then documentId/id descending
+
                     list.sort((a, b) -> {
                         if (a.isPinned() != b.isPinned()) {
                             return Boolean.compare(b.isPinned(), a.isPinned());

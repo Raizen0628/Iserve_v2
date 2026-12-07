@@ -23,7 +23,7 @@ public class CalendarEventAdapter extends RecyclerView.Adapter<CalendarEventAdap
 
     public void setEvents(List<CalendarEvent> values) {
         events.clear();
-        events.addAll(values);
+        if (values != null) events.addAll(values);
         notifyDataSetChanged();
     }
 

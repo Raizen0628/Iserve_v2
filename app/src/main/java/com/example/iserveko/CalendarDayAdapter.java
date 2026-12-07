@@ -44,7 +44,7 @@ public class CalendarDayAdapter extends RecyclerView.Adapter<CalendarDayAdapter.
 
     public void setDays(List<Day> values) {
         days.clear();
-        days.addAll(values);
+        if (values != null) days.addAll(values);
         notifyDataSetChanged();
     }
 

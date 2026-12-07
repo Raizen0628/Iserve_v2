@@ -126,12 +126,13 @@
                     android:textColor="?attr/colorOnSurface"
                     android:textStyle="bold" />
 
-                <ImageView
+                <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/imgHeaderProfile"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:scaleType="centerCrop"
                     android:src="@drawable/ic_profile"
-                    app:tint="?attr/colorPrimary"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay_App_Circle"
                     tools:ignore="ContentDescription" />
             </LinearLayout>
 
@@ -779,7 +780,7 @@
                             android:layout_height="wrap_content"
                             android:layout_below="@id/titleRonda"
                             android:layout_marginTop="4dp"
-                            android:text="Request tanod patrol in your area"
+                            android:text="Request patrol assistance in your area"
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="@color/onSurfaceVariant" />
                     </RelativeLayout>

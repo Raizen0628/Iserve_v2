@@ -31,8 +31,8 @@ public class DocumentOfficialActivity extends AppCompatActivity {
     private static final String STATUS_ALL = "All";
     private static final String STATUS_PENDING = "Pending";
     private static final String STATUS_APPROVED = "Approved";
-    private static final String STATUS_READY = "Ready for Pickup";
-    private static final String STATUS_DECLINED = "Declined";
+    private static final String STATUS_READY = "Ready";
+    private static final String STATUS_DECLINED = "Rejected";
 
     private RecyclerView recyclerView;
     private DocumentAdapter adapter;
@@ -46,6 +46,7 @@ public class DocumentOfficialActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_document_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -81,7 +82,9 @@ public class DocumentOfficialActivity extends AppCompatActivity {
     // ---------------------------------------------------------------- UI setup
 
     private void setupChipFilter() {
-        chipGroupDocStatus.check(R.id.chipAll);
+        currentSelectedStatus = getIntent().getStringExtra("STATUS_FILTER");
+        if (currentSelectedStatus == null || currentSelectedStatus.isEmpty()) currentSelectedStatus = STATUS_ALL;
+        chipGroupDocStatus.check(STATUS_PENDING.equals(currentSelectedStatus) ? R.id.chipPending : R.id.chipAll);
         chipGroupDocStatus.setOnCheckedStateChangeListener((group, checkedIds) -> {
             currentSelectedStatus = statusFromChips(checkedIds);
             if (adapter != null) {
@@ -237,7 +240,10 @@ public class DocumentOfficialActivity extends AppCompatActivity {
 
     private void deleteDocumentRequest(String documentId) {
         FirestoreHelper.deleteDocument("document_requests", documentId,
-                v -> Toast.makeText(this, "Document request deleted!", Toast.LENGTH_SHORT).show(),
+                v -> {
+                    AuditLogHelper.write("delete", "document_requests", documentId);
+                    Toast.makeText(this, "Document request deleted!", Toast.LENGTH_SHORT).show();
+                },
                 e -> {
                     Log.e("Firestore", "Failed to delete document request", e);
                     Toast.makeText(this, "Could not delete document request.", Toast.LENGTH_SHORT).show();
@@ -247,10 +253,18 @@ public class DocumentOfficialActivity extends AppCompatActivity {
     private void applyStatus(String documentId, String status, String remarks) {
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", status);
-        updates.put("remarks", remarks);
+        updates.put("officialRemarks", remarks);
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
 
         FirestoreHelper.updateDocument("document_requests", documentId, updates,
-                v -> Toast.makeText(this, "Status updated to " + status + "!", Toast.LENGTH_SHORT).show(),
+                v -> {
+                    String action = "Approved".equals(status) ? "approve"
+                            : "Rejected".equals(status) ? "reject" : "update";
+                    AuditLogHelper.write(action, "document_requests", documentId);
+                    Toast.makeText(this, "Status updated to " + status + "!", Toast.LENGTH_SHORT).show();
+                },
                 e -> {
                     Log.e("Firestore", "Failed to update document request status", e);
                     Toast.makeText(this, "Could not update the request status.", Toast.LENGTH_SHORT).show();

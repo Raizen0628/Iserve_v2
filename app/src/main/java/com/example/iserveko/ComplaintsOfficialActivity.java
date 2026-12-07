@@ -23,6 +23,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.bumptech.glide.Glide;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.chip.ChipGroup;
@@ -49,7 +51,7 @@ import java.util.concurrent.Executors;
 public class ComplaintsOfficialActivity extends AppCompatActivity {
 
     private static final String TAG = "ComplaintsOfficial";
-    private static final String[] STATUS_OPTIONS = {"Pending", "In Review", "Resolved", "Declined"};
+    private static final String[] STATUS_OPTIONS = {"Pending", "Approved", "Rejected", "Completed"};
 
     private SwipeRefreshLayout refreshLayout;
     private RecyclerView recyclerView;
@@ -72,6 +74,7 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_complaints_official);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -87,6 +90,8 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
         chipGroupStatus = findViewById(R.id.chipGroupStatus);
 
         setupRecyclerView();
+        String requestedStatus = getIntent().getStringExtra("STATUS_FILTER");
+        if (requestedStatus != null && !requestedStatus.isEmpty()) currentFilter = requestedStatus;
         setupFilterChips();
         loadOfficialProfile();
 
@@ -145,7 +150,7 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
             } else if (checkedIds.contains(R.id.chipResolved)) {
                 currentFilter = "Resolved";
             } else if (checkedIds.contains(R.id.chipDismissed)) {
-                currentFilter = "Declined";
+                currentFilter = "Rejected";
             } else {
                 currentFilter = "All";
             }
@@ -289,6 +294,10 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
     }
 
     private void loadEvidencePhotos(Complaint complaint, LinearLayout container) {
+        if (!complaint.getPhotoUrls().isEmpty()) {
+            for (String url : complaint.getPhotoUrls()) addRemotePhoto(container, url);
+            return;
+        }
         String collection = complaint.isReport() ? "Reports" : "Complaints";
         FirebaseFirestore.getInstance().collection(collection).document(complaint.getId())
                 .collection("media").get().addOnSuccessListener(snapshot -> {
@@ -324,21 +333,42 @@ public class ComplaintsOfficialActivity extends AppCompatActivity {
                 });
     }
 
+
+
+    private void addRemotePhoto(LinearLayout container, String url) {
+        ImageView image = new ImageView(this);
+        image.setLayoutParams(new LinearLayout.LayoutParams(120, 120));
+        image.setPadding(4, 4, 4, 4);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Glide.with(this).load(url).placeholder(R.drawable.ic_profile).into(image);
+        image.setOnClickListener(v -> {
+            ImageView preview = new ImageView(this);
+            preview.setAdjustViewBounds(true);
+            Glide.with(this).load(url).into(preview);
+            new AlertDialog.Builder(this).setView(preview).setPositiveButton(R.string.cancel, null).show();
+        });
+        container.addView(image);
+    }
+
     private void updateComplaintStatus(Complaint complaint, String newStatus, String remarks) {
         String collectionName = complaint.isReport() ? "Reports" : "Complaints";
         String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
 
         Map<String, Object> updates = new HashMap<>();
-        updates.put("Status", newStatus);
-        updates.put("OfficialRemarks", remarks);
-        updates.put("decidedBy", officialFullName);
-        updates.put("decidedAt", nowStr);
+        updates.put("status", newStatus);
+        updates.put("officialRemarks", remarks);
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
 
         FirebaseFirestore.getInstance().collection(collectionName)
                 .document(complaint.getId())
                 .update(updates)
                 .addOnSuccessListener(aVoid -> {
                     if (isFinishing() || isDestroyed()) return;
+                    String action = "Approved".equals(newStatus) ? "approve"
+                            : "Rejected".equals(newStatus) ? "reject" : "update";
+                    AuditLogHelper.write(action, collectionName, complaint.getId());
                     Toast.makeText(ComplaintsOfficialActivity.this,
                             R.string.complaints_status_updated, Toast.LENGTH_SHORT).show();
                 })

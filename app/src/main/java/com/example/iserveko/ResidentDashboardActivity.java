@@ -117,8 +117,14 @@ public class ResidentDashboardActivity extends AppCompatActivity {
         super.onResume();
         setupBottomNavigation();
         updateResidentGreeting();
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user != null) {
+            ProfilePhotoHelper.loadInto(this, user.getUid(), FirebaseFirestore.getInstance(),
+                    findViewById(R.id.imgHeaderProfile), SessionManager.getDisplayName(this, "Resident"));
+        }
         updatePendingOfficialBanner();
         loadLatestAnnouncement();
+        UserProfileRepository.promptForMissingAddressIfNeeded(this, null);
     }
 
     private void updatePendingOfficialBanner() {
@@ -199,14 +205,15 @@ public class ResidentDashboardActivity extends AppCompatActivity {
             headerGreeting.setText("Mabuhay, " + firstName);
         }
         View headerProfile = findViewById(R.id.headerProfileLayout);
-        if (headerProfile != null) {
-            headerProfile.setOnClickListener(v -> {
-                Intent intent = new Intent(this, profile.class);
-                intent.putExtra("EMAIL", getCurrentEmail());
-                intent.putExtra("IS_OFFICIAL", false);
-                startActivity(intent);
-            });
-        }
+        View imgHeaderProfile = findViewById(R.id.imgHeaderProfile);
+        View.OnClickListener openProfile = v -> {
+            Intent intent = new Intent(this, profile.class);
+            intent.putExtra("EMAIL", getCurrentEmail());
+            intent.putExtra("IS_OFFICIAL", false);
+            startActivity(intent);
+        };
+        if (headerProfile != null) headerProfile.setOnClickListener(openProfile);
+        if (imgHeaderProfile != null) imgHeaderProfile.setOnClickListener(openProfile);
     }
 
     private void loadLatestAnnouncement() {

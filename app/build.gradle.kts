@@ -19,11 +19,13 @@ android {
     if (keystorePropertiesFile.exists()) {
         keystoreProperties.load(FileInputStream(keystorePropertiesFile))
     }
+    val releaseStoreFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+    val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() && file(releaseStoreFilePath).exists()
 
     signingConfigs {
         create("release") {
-            if (keystoreProperties.containsKey("storeFile")) {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFilePath)
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -34,17 +36,16 @@ android {
     buildFeatures {
         buildConfig = true
     }
-    compileSdk {
-        version = release(37)
-    }
-
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.example.iserveko"
         minSdk = 24
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "MAPTILER_KEY", "\"${localProps.getProperty("MAPTILER_KEY", "")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${localProps.getProperty("SUPABASE_URL", "")}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${localProps.getProperty("SUPABASE_ANON_KEY", "")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,7 +54,9 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                 enable = false
             }
@@ -79,6 +82,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.material)
     implementation(libs.recyclerview)
+    implementation("androidx.preference:preference:1.2.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
 
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
@@ -89,6 +93,9 @@ dependencies {
 
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.bumptech.glide:glide:4.16.0")
+    annotationProcessor("com.github.bumptech.glide:compiler:4.16.0")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)

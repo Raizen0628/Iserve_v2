@@ -52,6 +52,7 @@ public class RondaStatusActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_ronda_status);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -143,8 +144,7 @@ public class RondaStatusActivity extends AppCompatActivity {
         StatusColorUtil.applyBadge(txtStatusBadge, status);
 
         boolean isActive = "Pending".equalsIgnoreCase(status) ||
-                "Dispatched".equalsIgnoreCase(status) ||
-                "On-Site".equalsIgnoreCase(status);
+                "Approved".equalsIgnoreCase(status);
 
         if (isActive) {
             layoutTrackingIndicator.setVisibility(View.VISIBLE);
@@ -157,12 +157,12 @@ public class RondaStatusActivity extends AppCompatActivity {
         }
 
         if ("Pending".equalsIgnoreCase(status)) {
-            txtStatusDescription.setText("Your patrol request has been received and is waiting for Barangay Tanod dispatch.");
-        } else if ("Dispatched".equalsIgnoreCase(status)) {
-            txtStatusDescription.setText("A Barangay Tanod security unit has been dispatched and is currently en route to your location!");
-        } else if ("On-Site".equalsIgnoreCase(status)) {
-            txtStatusDescription.setText("Tanod security patrol is now ON-SITE at the reported area.");
-        } else if ("Resolved".equalsIgnoreCase(status) || "Completed".equalsIgnoreCase(status)) {
+            txtStatusDescription.setText("Your patrol request has been received and is waiting for patrol unit dispatch.");
+        } else if ("Approved".equalsIgnoreCase(status)) {
+            txtStatusDescription.setText("A patrol security unit has been dispatched and is currently en route to your location!");
+        } else if ("Rejected".equalsIgnoreCase(status)) {
+            txtStatusDescription.setText("This patrol request was rejected by the official.");
+        } else if ("Completed".equalsIgnoreCase(status)) {
             txtStatusDescription.setText("Patrol completed and resolved. Stay safe!");
         } else if ("Cancelled".equalsIgnoreCase(status)) {
             txtStatusDescription.setText("This patrol request was cancelled.");
@@ -239,6 +239,8 @@ public class RondaStatusActivity extends AppCompatActivity {
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", "Cancelled");
         updates.put("updatedAt", FieldValue.serverTimestamp());
+        updates.put("updatedBy", com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                ? com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid() : "");
 
         db.collection("ronda_request").document(requestId)
                 .update(updates)

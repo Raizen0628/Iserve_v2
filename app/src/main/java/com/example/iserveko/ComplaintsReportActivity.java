@@ -16,6 +16,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -35,6 +36,8 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.bumptech.glide.Glide;
+import com.example.iserveko.utils.ImageUtils;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -95,6 +98,7 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     private TextInputLayout layoutOtherCategory;
     private TextInputEditText inputOtherCategory, inputSubject, inputDescription, inputLocation;
     private Button btnSubmit, btnAddEvidence;
+    private ProgressBar evidenceUploadProgress;
     private LinearLayout evidencePhotosContainer;
     private final List<Uri> evidenceUris = new ArrayList<>();
     private ActivityResultLauncher<String> galleryLauncher;
@@ -118,6 +122,7 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_complaints_reports);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -150,6 +155,7 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         btnSubmit = findViewById(R.id.btnSubmitComplaint);
         btnAddEvidence = findViewById(R.id.btnAddEvidence);
         evidencePhotosContainer = findViewById(R.id.evidencePhotosContainer);
+        evidenceUploadProgress = findViewById(R.id.evidenceUploadProgress);
         setupEvidencePicker();
         refreshLayout = findViewById(R.id.complaintsRefresh);
         emptyView = findViewById(R.id.complaintsEmpty);
@@ -183,28 +189,16 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     }
 
     private void loadUserProfile() {
-        if (!residentUid.isEmpty()) {
-            FirebaseFirestore.getInstance().collection("users").document(residentUid).get()
-                    .addOnSuccessListener(doc -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (doc.exists()) {
-                            String name = doc.getString("fullName");
-                            if (name == null || name.isEmpty()) name = doc.getString("first_name");
-                            if (name != null && !name.isEmpty()) residentName = name;
-
-                            String email = doc.getString("email");
-                            if (email != null && !email.isEmpty()) residentEmail = email;
-
-                            String phone = doc.getString("phone");
-                            if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
-                            residentPhone = phone != null ? phone : "";
-
-                            String address = doc.getString("address");
-                            if (address == null || address.isEmpty()) address = doc.getString("Address");
-                            residentAddress = address != null ? address : "";
-                        }
-                    });
-        }
+        if (residentUid.isEmpty()) return;
+        UserProfileRepository.fetchResidentProfileForRequest(residentUid, data -> {
+            if (isFinishing() || isDestroyed()) return;
+            String name = UserProfileRepository.getString(data, "fullName");
+            if (!name.isEmpty()) residentName = name;
+            String email = UserProfileRepository.getString(data, "email");
+            if (!email.isEmpty()) residentEmail = email;
+            residentPhone = UserProfileRepository.getString(data, "mobileNumber");
+            residentAddress = UserProfileRepository.getString(data, "address");
+        });
     }
 
     private void setupSpinners() {
@@ -320,7 +314,19 @@ public class ComplaintsReportActivity extends AppCompatActivity {
             ImageView image = new ImageView(this);
             image.setLayoutParams(new LinearLayout.LayoutParams(96, 96));
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setImageURI(uri);
+            image.setTag(uri);
+            evidenceExecutor.execute(() -> {
+                try {
+                    Bitmap preview = ImageUtils.decodeUpright(this, uri, 512);
+                    mainHandler.post(() -> {
+                        if (!isFinishing() && !isDestroyed() && uri.equals(image.getTag()) && preview != null) {
+                            image.setImageBitmap(preview);
+                        }
+                    });
+                } catch (IOException e) {
+                    Log.w(TAG, "Failed to decode evidence thumbnail", e);
+                }
+            });
             image.setOnClickListener(v -> showEvidencePreview(uri));
             Button remove = new Button(this);
             remove.setText("×");
@@ -337,9 +343,24 @@ public class ComplaintsReportActivity extends AppCompatActivity {
 
     private void showEvidencePreview(Uri uri) {
         ImageView image = new ImageView(this);
-        image.setImageURI(uri);
         image.setAdjustViewBounds(true);
-        new AlertDialog.Builder(this).setView(image).setPositiveButton("Close", null).show();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(image)
+                .setPositiveButton("Close", null)
+                .create();
+        dialog.show();
+        evidenceExecutor.execute(() -> {
+            try {
+                Bitmap preview = ImageUtils.decodeUpright(this, uri, ImageUtils.EVIDENCE_MAX_DIM);
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && dialog.isShowing() && preview != null) {
+                        image.setImageBitmap(preview);
+                    }
+                });
+            } catch (IOException e) {
+                Log.w(TAG, "Failed to decode full evidence preview", e);
+            }
+        });
     }
 
     private void submitComplaint() {
@@ -385,22 +406,24 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         data.put("Subject", subject);
         data.put("Description", description);
         data.put("Location", location);
-        data.put("Status", "Pending");
-        data.put("ResidentEmail", residentEmail);
-        data.put("ResidentUid", residentUid);
-        data.put("ResidentName", residentName);
-        data.put("ResidentPhone", residentPhone);
-        data.put("ResidentAddress", residentAddress);
-        data.put("OfficialRemarks", "");
-        data.put("decidedAt", "");
-        data.put("decidedBy", "");
-        data.put("SubmittedAt", Timestamp.now());
+        data.put("status", "Pending");
+        data.put("uid", residentUid);
+        data.put("residentEmail", residentEmail);
+        data.put("residentName", residentName);
+        data.put("residentPhone", residentPhone);
+        data.put("mobileNumber", residentPhone);
+        data.put("residentAddress", residentAddress);
+        data.put("address", residentAddress);
+        data.put("officialRemarks", "");
+        data.put("updatedBy", residentUid);
+        data.put("createdAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        data.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
 
-        FirebaseFirestore.getInstance().collection(collectionName)
-                .add(data)
-                .addOnSuccessListener(documentReference -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    uploadEvidencePhotos(collectionName, documentReference.getId(), () -> {
+        uploadEvidencePhotos(collectionName, evidenceUris, urls -> {
+            data.put("photoUrls", urls);
+            FirebaseFirestore.getInstance().collection(collectionName).add(data)
+                    .addOnSuccessListener(documentReference -> {
+                        if (isFinishing() || isDestroyed()) return;
                         setSubmitting(false);
                         Toast.makeText(ComplaintsReportActivity.this,
                                 R.string.complaints_submit_success, Toast.LENGTH_SHORT).show();
@@ -412,15 +435,18 @@ public class ComplaintsReportActivity extends AppCompatActivity {
                         renderEvidencePhotos();
                         spinnerType.setSelection(0);
                         startRealtimeListeners();
+                    })
+                    .addOnFailureListener(e -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setSubmitting(false);
+                        Log.e(TAG, "Failed to submit complaint", e);
+                        Toast.makeText(ComplaintsReportActivity.this,
+                                R.string.complaints_submit_error, Toast.LENGTH_SHORT).show();
                     });
-                })
-                .addOnFailureListener(e -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setSubmitting(false);
-                    Log.e(TAG, "Failed to submit complaint: " + e.getMessage(), e);
-                    Toast.makeText(ComplaintsReportActivity.this,
-                            R.string.complaints_submit_error, Toast.LENGTH_SHORT).show();
-                });
+        }, message -> {
+            setSubmitting(false);
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void showComplaintDetailDialog(Complaint complaint) {
@@ -449,6 +475,10 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     }
 
     private void loadEvidencePhotos(Complaint complaint, LinearLayout container) {
+        if (!complaint.getPhotoUrls().isEmpty()) {
+            for (String url : complaint.getPhotoUrls()) addRemotePhoto(container, url);
+            return;
+        }
         String collection = complaint.isReport() ? "Reports" : "Complaints";
         FirebaseFirestore.getInstance().collection(collection).document(complaint.getId())
                 .collection("media").get().addOnSuccessListener(snapshot -> {
@@ -484,35 +514,53 @@ public class ComplaintsReportActivity extends AppCompatActivity {
                 });
     }
 
-    private void uploadEvidencePhotos(String collectionName, String documentId, Runnable onComplete) {
-        if (evidenceUris.isEmpty()) {
-            onComplete.run();
-            return;
-        }
-        List<Uri> photos = new ArrayList<>(evidenceUris);
-        evidenceExecutor.execute(() -> {
-            try {
-                for (Uri uri : photos) {
-                    String base64 = ImageCompressUtil.compressUriToBase64(this, uri);
-                    if (base64 == null) continue;
-                    Map<String, Object> photo = new HashMap<>();
-                    photo.put("base64", base64);
-                    photo.put("type", "evidence");
-                    photo.put("uploadedBy", residentUid);
-                    photo.put("createdAt", Timestamp.now());
-                    com.google.android.gms.tasks.Tasks.await(
-                            FirebaseFirestore.getInstance().collection(collectionName)
-                                    .document(documentId).collection("media").add(photo));
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Evidence upload failed", e);
+    private interface PhotoUploadCallback { void onSuccess(List<String> urls); }
+    private interface PhotoFailureCallback { void onFailure(String message); }
+
+    private void uploadEvidencePhotos(String collectionName, List<Uri> photos,
+                                      PhotoUploadCallback success, PhotoFailureCallback failure) {
+        if (photos == null || photos.isEmpty()) { success.onSuccess(new ArrayList<>()); return; }
+        String bucket = "Reports".equals(collectionName) ? "Report" : "Complaint";
+        List<String> urls = new ArrayList<>();
+        uploadNextPhoto(bucket, new ArrayList<>(photos), 0, urls, success, failure);
+    }
+
+    private void uploadNextPhoto(String bucket, List<Uri> photos, int index, List<String> urls,
+                                 PhotoUploadCallback success, PhotoFailureCallback failure) {
+        if (index >= photos.size()) { success.onSuccess(urls); return; }
+        String path = residentUid + "/" + System.currentTimeMillis() + "_" + index + ".jpg";
+        SupabaseStorage.uploadImage(this, photos.get(index), bucket, path, new SupabaseStorage.Callback() {
+            @Override public void onSuccess(String publicUrl) {
+                urls.add(publicUrl);
+                uploadNextPhoto(bucket, photos, index + 1, urls, success, failure);
             }
-            mainHandler.post(onComplete);
+            @Override public void onFailure(String message, Exception cause) { failure.onFailure(message); }
         });
+    }
+
+    private void addRemotePhoto(LinearLayout container, String url) {
+        ImageView image = new ImageView(this);
+        image.setLayoutParams(new LinearLayout.LayoutParams(120, 120));
+        image.setPadding(4, 4, 4, 4);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Glide.with(this).load(url).placeholder(R.drawable.ic_profile).into(image);
+        image.setOnClickListener(v -> {
+            ImageView preview = new ImageView(this);
+            preview.setAdjustViewBounds(true);
+            Glide.with(this).load(url).into(preview);
+            new AlertDialog.Builder(this).setView(preview).setPositiveButton(R.string.cancel, null).show();
+        });
+        container.addView(image);
     }
 
     private void startRealtimeListeners() {
         if (isFinishing() || isDestroyed()) return;
+        if (residentUid.isEmpty()) {
+            complaintsList.clear();
+            reportsList.clear();
+            combineAndDisplay();
+            return;
+        }
         refreshLayout.setRefreshing(true);
         FirebaseFirestore db = FirebaseFirestore.getInstance();
 
@@ -520,8 +568,8 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         if (reportsListener != null) reportsListener.remove();
 
         Query complaintsQuery = db.collection("Complaints");
-        if (!residentUid.isEmpty()) complaintsQuery = complaintsQuery.whereEqualTo("ResidentUid", residentUid);
-        else complaintsQuery = complaintsQuery.whereEqualTo("ResidentEmail", residentEmail);
+        if (!residentUid.isEmpty()) complaintsQuery = complaintsQuery.whereEqualTo("uid", residentUid);
+        else complaintsQuery = complaintsQuery.whereEqualTo("uid", residentUid);
 
         complaintsListener = complaintsQuery.addSnapshotListener((snapshot, error) -> {
             if (isFinishing() || isDestroyed()) return;
@@ -543,8 +591,8 @@ public class ComplaintsReportActivity extends AppCompatActivity {
         });
 
         Query reportsQuery = db.collection("Reports");
-        if (!residentUid.isEmpty()) reportsQuery = reportsQuery.whereEqualTo("ResidentUid", residentUid);
-        else reportsQuery = reportsQuery.whereEqualTo("ResidentEmail", residentEmail);
+        if (!residentUid.isEmpty()) reportsQuery = reportsQuery.whereEqualTo("uid", residentUid);
+        else reportsQuery = reportsQuery.whereEqualTo("uid", residentUid);
 
         reportsListener = reportsQuery.addSnapshotListener((snapshot, error) -> {
             if (isFinishing() || isDestroyed()) return;
@@ -589,6 +637,9 @@ public class ComplaintsReportActivity extends AppCompatActivity {
     private void setSubmitting(boolean submitting) {
         btnSubmit.setEnabled(!submitting);
         btnAddEvidence.setEnabled(!submitting);
+        if (evidenceUploadProgress != null) {
+            evidenceUploadProgress.setVisibility(submitting ? View.VISIBLE : View.GONE);
+        }
         btnSubmit.setText(submitting ? R.string.complaints_submitting : R.string.complaints_submit);
     }
 

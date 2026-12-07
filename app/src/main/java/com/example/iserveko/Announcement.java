@@ -1,13 +1,19 @@
 package com.example.iserveko;
 
+import android.util.Log;
+
 import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentId;
+import com.google.firebase.firestore.DocumentSnapshot;
 
 import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 
 /** Holds announcement publication details and optional event scheduling fields. */
 public class Announcement {
+    private static final String TAG = "Announcement";
+
     @DocumentId
     private String documentId;
     private String title;
@@ -41,16 +47,48 @@ public class Announcement {
         this.eventTime = eventTime;
     }
 
+    public static Announcement fromDocument(DocumentSnapshot doc) {
+        if (doc == null) return null;
+        try {
+            Announcement ann = doc.toObject(Announcement.class);
+            if (ann != null) {
+                if (ann.getDocumentId() == null || ann.getDocumentId().isEmpty()) {
+                    ann.setDocumentId(doc.getId());
+                }
+                return ann;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Falling back to manual Announcement parsing for doc " + doc.getId(), e);
+        }
+
+        Announcement fallback = new Announcement();
+        fallback.setDocumentId(doc.getId());
+        Object titleObj = doc.get("title");
+        fallback.setTitle(titleObj != null ? titleObj.toString().trim() : "");
+        Object descObj = doc.get("description");
+        fallback.setDescription(descObj != null ? descObj.toString().trim() : "");
+        fallback.setDate(doc.get("date") != null ? doc.get("date") : doc.get("createdAt"));
+        Object pinnedObj = doc.get("isPinned");
+        if (pinnedObj == null) pinnedObj = doc.get("pinned");
+        boolean pinned = pinnedObj instanceof Boolean
+                ? (Boolean) pinnedObj
+                : (pinnedObj != null && Boolean.parseBoolean(pinnedObj.toString()));
+        fallback.setPinned(pinned);
+        fallback.setEventDate(doc.get("eventDate"));
+        fallback.setEventTime(doc.get("eventTime"));
+        return fallback;
+    }
+
     @DocumentId
     public String getDocumentId() { return documentId; }
     public void setDocumentId(String documentId) { this.documentId = documentId; }
 
     public int getId() { return documentId != null ? documentId.hashCode() : 0; }
 
-    public String getTitle() { return title; }
+    public String getTitle() { return title != null ? title : ""; }
     public void setTitle(String title) { this.title = title; }
 
-    public String getDescription() { return description; }
+    public String getDescription() { return description != null ? description : ""; }
     public void setDescription(String description) { this.description = description; }
 
     public String getDate() {
@@ -77,6 +115,9 @@ public class Announcement {
         if (obj == null) return "";
         if (obj instanceof Timestamp) {
             return new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(((Timestamp) obj).toDate());
+        }
+        if (obj instanceof Date) {
+            return new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format((Date) obj);
         }
         return obj.toString();
     }

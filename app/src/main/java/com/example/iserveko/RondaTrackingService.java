@@ -32,8 +32,8 @@ import java.util.Map;
 
 /**
  * Scoped Foreground Location Service for active Ronda Requests.
- * Only runs while request status is Pending, Dispatched, or On-Site.
- * Stops automatically when status becomes Resolved or Cancelled.
+ * Only runs while request status is Pending or Approved.
+ * Stops automatically when status becomes Rejected, Completed, or Cancelled.
  */
 public class RondaTrackingService extends Service {
     private static final String TAG = "RondaTrackingService";
@@ -164,9 +164,8 @@ public class RondaTrackingService extends Service {
 
                     String status = snapshot.getString("status");
                     if (status != null) {
-                        if ("Resolved".equalsIgnoreCase(status) ||
-                            "Cancelled".equalsIgnoreCase(status) ||
-                            "Declined".equalsIgnoreCase(status) ||
+                        if ("Cancelled".equalsIgnoreCase(status) ||
+                            "Rejected".equalsIgnoreCase(status) ||
                             "Completed".equalsIgnoreCase(status)) {
                             Log.d(TAG, "Request ended with status: " + status + ". Stopping tracking service.");
                             stopTracking();

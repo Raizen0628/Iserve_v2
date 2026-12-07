@@ -20,6 +20,12 @@ public class SplashActivity extends AppCompatActivity {
         setContentView(R.layout.activity_splash);
 
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!ConsentManager.isAccepted(this)) {
+                startActivity(new Intent(SplashActivity.this, ConsentActivity.class));
+                finish();
+                return;
+            }
+
             FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
             if (currentUser != null) {
                 // User is already signed in – route to the appropriate dashboard.

@@ -139,7 +139,7 @@
                     android:layout_height="match_parent"
                     android:layout_marginStart="12dp"
                     android:background="@android:color/transparent"
-                    android:hint="Search residents by name, email, or address..."
+                    android:hint="Search by name, email, address, or mobile..."
                     android:imeOptions="actionSearch"
                     android:importantForAutofill="no"
                     android:inputType="text"

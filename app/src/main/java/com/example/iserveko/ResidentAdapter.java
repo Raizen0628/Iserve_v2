@@ -2,11 +2,15 @@ package com.example.iserveko;
 
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ImageView;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.signature.ObjectKey;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +38,15 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
         ResidentUser resident = residentList.get(position);
 
         String fullName = resident.getFullName();
+        if (!resident.getProfilePhotoUrl().isEmpty()) {
+            Object updatedAt = resident.getPhotoUpdatedAt();
+            String sig = updatedAt != null ? updatedAt.toString() : resident.getProfilePhotoUrl();
+            Glide.with(holder.itemView).load(resident.getProfilePhotoUrl())
+                    .signature(new ObjectKey(sig))
+                    .placeholder(R.drawable.ic_user).circleCrop().into(holder.imgResidentAvatar);
+        } else {
+            holder.imgResidentAvatar.setImageResource(R.drawable.ic_user);
+        }
         holder.txtResidentName.setText(fullName.isEmpty() ? "Unknown Resident" : fullName);
 
         String email = resident.getEmail();
@@ -65,13 +78,23 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
             residentList = new ArrayList<>(originalList);
         } else {
             String lower = query.toLowerCase().trim();
+            String strippedQuery = lower.replaceAll("[\\s\\-()]", "");
+            String altMobileQuery = strippedQuery.startsWith("09")
+                    ? "+639" + strippedQuery.substring(2)
+                    : (strippedQuery.startsWith("+639") ? "09" + strippedQuery.substring(4) : "");
             List<ResidentUser> filtered = new ArrayList<>();
             for (ResidentUser user : originalList) {
+                String mobile = user.getMobile().toLowerCase();
+                String strippedMobile = mobile.replaceAll("[\\s\\-()]", "");
+                boolean mobileMatches = mobile.contains(lower)
+                        || (!strippedQuery.isEmpty() && strippedMobile.contains(strippedQuery))
+                        || (!altMobileQuery.isEmpty() && strippedMobile.contains(altMobileQuery));
                 if (user.getFullName().toLowerCase().contains(lower)
                         || user.getEmail().toLowerCase().contains(lower)
                         || user.getAddress().toLowerCase().contains(lower)
-                        || user.getMobile().toLowerCase().contains(lower)
-                        || user.getCivilStatus().toLowerCase().contains(lower)) {
+                        || mobileMatches
+                        || user.getCivilStatus().toLowerCase().contains(lower)
+                        || user.getBirthdate().toLowerCase().contains(lower)) {
                     filtered.add(user);
                 }
             }
@@ -89,9 +112,11 @@ public class ResidentAdapter extends RecyclerView.Adapter<ResidentAdapter.Reside
 
     static class ResidentViewHolder extends RecyclerView.ViewHolder {
         TextView txtResidentName, txtResidentEmail, txtResidentAddress, txtResidentMobile, txtResidentCivilStatus, txtResidentBirthdate, txtRoleBadge;
+        ImageView imgResidentAvatar;
 
         public ResidentViewHolder(@NonNull View itemView) {
             super(itemView);
+            imgResidentAvatar = itemView.findViewById(R.id.imgResidentAvatar);
             txtResidentName = itemView.findViewById(R.id.txtResidentName);
             txtResidentEmail = itemView.findViewById(R.id.txtResidentEmail);
             txtResidentAddress = itemView.findViewById(R.id.txtResidentAddress);

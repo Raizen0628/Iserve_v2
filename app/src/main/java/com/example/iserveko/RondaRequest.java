@@ -1,14 +1,22 @@
 package com.example.iserveko;
 
+import android.util.Log;
+
 import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentId;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.PropertyName;
 
 import java.io.Serializable;
 import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
+import java.util.List;
+import java.util.ArrayList;
 
 public class RondaRequest implements Serializable {
+    private static final String TAG = "RondaRequest";
+
     @DocumentId
     private String documentId;
     private String reason;
@@ -24,6 +32,8 @@ public class RondaRequest implements Serializable {
     private String resident_uid;
     private String assigned_to;
     private String handledBy;
+    private String updatedBy;
+    private List<String> photoUrls = new ArrayList<>();
 
     // Location fields
     private double incident_lat;
@@ -46,11 +56,90 @@ public class RondaRequest implements Serializable {
         // Required for Firestore deserialization
     }
 
+    public static RondaRequest fromDocument(DocumentSnapshot doc) {
+        if (doc == null) return null;
+        RondaRequest r = null;
+        try {
+            r = doc.toObject(RondaRequest.class);
+        } catch (Exception e) {
+            Log.w(TAG, "Falling back to manual RondaRequest parsing for doc " + doc.getId(), e);
+        }
+        if (r == null) {
+            r = new RondaRequest();
+        }
+        r.setDocumentId(doc.getId());
+        if (r.getReason().isEmpty()) r.setReason(asString(doc.get("reason")));
+        String urg = asString(doc.get("urgency"));
+        if (!urg.isEmpty()) r.setUrgency(urg);
+        if (r.getNotes().isEmpty()) r.setNotes(asString(doc.get("notes")));
+        String st = asString(doc.get("status"));
+        if (!st.isEmpty()) r.setStatus(st);
+        String rem = firstNonEmpty(asString(doc.get("officialRemarks")), asString(doc.get("decline_reason")), asString(doc.get("remarks")));
+        if (!rem.isEmpty()) r.setOfficialRemarks(rem);
+        String rName = firstNonEmpty(asString(doc.get("residentName")), asString(doc.get("resident_name")));
+        if (!rName.isEmpty()) r.setResidentName(rName);
+        String rPhone = firstNonEmpty(asString(doc.get("mobileNumber")), asString(doc.get("phone")), asString(doc.get("resident_phone")));
+        if (!rPhone.isEmpty()) r.setResidentMobile(rPhone);
+        String rAddr = firstNonEmpty(asString(doc.get("address")), asString(doc.get("resident_address")));
+        if (!rAddr.isEmpty()) r.setResidentAddress(rAddr);
+        if (r.getResidentEmail().isEmpty()) r.setResidentEmail(asString(doc.get("resident_email")));
+        String uid = firstNonEmpty(asString(doc.get("uid")), asString(doc.get("resident_uid")));
+        if (!uid.isEmpty()) r.setResidentUid(uid);
+        if (r.getAssignedPatrolUnitName().isEmpty()) r.setAssignedTo(asString(doc.get("assigned_to")));
+        if (r.getIncident_address().isEmpty()) {
+            String incAddr = firstNonEmpty(asString(doc.get("incident_address")), asString(doc.get("location")));
+            if (!incAddr.isEmpty()) r.setIncident_address(incAddr);
+        }
+        if (r.getLandmark().isEmpty()) r.setLandmark(asString(doc.get("landmark")));
+        r.setIncident_lat(parseDoubleObj(doc.get("incident_lat"), r.getIncident_lat()));
+        r.setIncident_lng(parseDoubleObj(doc.get("incident_lng"), r.getIncident_lng()));
+        r.setResident_lat(parseDoubleObj(doc.get("resident_lat"), r.getResident_lat()));
+        r.setResident_lng(parseDoubleObj(doc.get("resident_lng"), r.getResident_lng()));
+        if (r.getCreatedAt() == null) r.setCreatedAt(doc.get("createdAt"));
+        if (r.getRequestTimeOnly().isEmpty()) r.setRequestTimeOnly(asString(doc.get("request_time")));
+        if (r.getRequestTime().isEmpty()) r.setPatrolTime(asString(doc.get("patrol_time")));
+        if (r.getPhotoUrls().isEmpty()) {
+            Object rawPhotos = doc.get("photoUrls");
+            if (rawPhotos instanceof List) {
+                List<String> urls = new ArrayList<>();
+                for (Object item : (List<?>) rawPhotos) {
+                    if (item != null) urls.add(item.toString());
+                }
+                r.setPhotoUrls(urls);
+            }
+        }
+        return r;
+    }
+
+    private static String asString(Object obj) {
+        return obj != null ? obj.toString().trim() : "";
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isEmpty()) return v;
+        }
+        return "";
+    }
+
+    private static double parseDoubleObj(Object obj, double fallback) {
+        if (obj instanceof Number) return ((Number) obj).doubleValue();
+        if (obj != null) {
+            try {
+                return Double.parseDouble(obj.toString().trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        return fallback;
+    }
+
     @DocumentId
     public String getDocumentId() { return documentId; }
     public void setDocumentId(String documentId) { this.documentId = documentId; }
 
     public int getRondaId() { return documentId != null ? Math.abs(documentId.hashCode() % 100000) : 0; }
+
+    public List<String> getPhotoUrls() { return photoUrls != null ? photoUrls : new ArrayList<>(); }
+    public void setPhotoUrls(List<String> photoUrls) { this.photoUrls = photoUrls; }
 
     public String getReason() { return reason != null ? reason : ""; }
     public void setReason(String reason) { this.reason = reason; }
@@ -96,18 +185,23 @@ public class RondaRequest implements Serializable {
     @PropertyName("resident_email")
     public void setResidentEmail(String resident_email) { this.resident_email = resident_email; }
 
-    @PropertyName("resident_uid")
+    @PropertyName("uid")
     public String getResidentUid() { return resident_uid != null ? resident_uid : ""; }
-    @PropertyName("resident_uid")
+    @PropertyName("uid")
     public void setResidentUid(String resident_uid) { this.resident_uid = resident_uid; }
 
     @PropertyName("assigned_to")
-    public String getAssignedTanodName() { return assigned_to != null ? assigned_to : ""; }
+    public String getAssignedPatrolUnitName() { return assigned_to != null ? assigned_to : ""; }
     @PropertyName("assigned_to")
     public void setAssignedTo(String assigned_to) { this.assigned_to = assigned_to; }
 
     public String getHandledBy() { return handledBy != null ? handledBy : ""; }
     public void setHandledBy(String handledBy) { this.handledBy = handledBy; }
+
+    @PropertyName("updatedBy")
+    public String getUpdatedBy() { return updatedBy != null ? updatedBy : ""; }
+    @PropertyName("updatedBy")
+    public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
 
     // Coordinates and Address
     public double getIncident_lat() { return incident_lat; }

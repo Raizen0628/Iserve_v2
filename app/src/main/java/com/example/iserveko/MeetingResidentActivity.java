@@ -54,6 +54,7 @@ public class MeetingResidentActivity extends AppCompatActivity {
         super.onCreate(state);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_meeting_resident);
+        ConnectivityBanner.attach(this, findViewById(android.R.id.content));
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
@@ -94,28 +95,21 @@ public class MeetingResidentActivity extends AppCompatActivity {
         findViewById(R.id.meetingSubmit).setOnClickListener(v -> submitRequest());
 
         loadUserProfile();
+        ListStateHelper.loading(empty);
         loadRequests();
     }
 
     private void loadUserProfile() {
-        if (!residentUid.isEmpty()) {
-            db.collection("users").document(residentUid).get().addOnSuccessListener(doc -> {
-                if (doc.exists()) {
-                    String name = doc.getString("fullName");
-                    if (name == null || name.isEmpty()) name = doc.getString("first_name");
-                    if (name != null && !name.isEmpty()) residentName = name;
-
-                    String em = doc.getString("email");
-                    if (em != null && !em.isEmpty()) email = em;
-
-                    String phone = doc.getString("phone");
-                    residentPhone = phone != null ? phone : "";
-
-                    String addr = doc.getString("address");
-                    residentAddress = addr != null ? addr : "";
-                }
-            });
-        }
+        if (residentUid.isEmpty()) return;
+        UserProfileRepository.fetchResidentProfileForRequest(residentUid, data -> {
+            if (isFinishing() || isDestroyed()) return;
+            String name = UserProfileRepository.getString(data, "fullName");
+            if (!name.isEmpty()) residentName = name;
+            String em = UserProfileRepository.getString(data, "email");
+            if (!em.isEmpty()) email = em;
+            residentPhone = UserProfileRepository.getString(data, "mobileNumber");
+            residentAddress = UserProfileRepository.getString(data, "address");
+        });
     }
 
     private void acceptRescheduleProposal(MeetingRequest request) {
@@ -125,8 +119,8 @@ public class MeetingResidentActivity extends AppCompatActivity {
         updates.put("status", "Approved");
         updates.put("meetingDate", request.getProposedDate());
         updates.put("meetingTime", request.getProposedTime());
-        updates.put("decidedBy", residentName);
-        updates.put("decidedAt", nowStr);
+        updates.put("updatedBy", residentUid);
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
 
         db.collection("meeting_requests").document(request.getDocumentId())
                 .update(updates)
@@ -146,8 +140,9 @@ public class MeetingResidentActivity extends AppCompatActivity {
         if (request.getDocumentId() == null) return;
         String nowStr = new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault()).format(new Date());
         Map<String, Object> updates = new HashMap<>();
-        updates.put("status", "Declined");
-        updates.put("decidedBy", residentName);
+        updates.put("status", "Rejected");
+        updates.put("updatedBy", residentUid);
+        updates.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
         updates.put("decidedAt", nowStr);
 
         db.collection("meeting_requests").document(request.getDocumentId())
@@ -197,7 +192,12 @@ public class MeetingResidentActivity extends AppCompatActivity {
         }
         Calendar selected = Calendar.getInstance();
         try {
-            selected.setTime(new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate));
+            Date parsed = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate);
+            if (parsed == null) {
+                Toast.makeText(this, R.string.meeting_invalid_date_error, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            selected.setTime(parsed);
             if (selectedDateBeforeToday(selected)) {
                 Toast.makeText(this, R.string.meeting_past_date_error, Toast.LENGTH_SHORT).show();
                 return;
@@ -212,22 +212,24 @@ public class MeetingResidentActivity extends AppCompatActivity {
 
         Map<String, Object> data = new HashMap<>();
         data.put("residentEmail", email);
-        data.put("residentUid", residentUid);
+        data.put("uid", residentUid);
         data.put("residentName", residentName);
         data.put("residentPhone", residentPhone);
+        data.put("mobileNumber", residentPhone);
         data.put("residentAddress", residentAddress);
+        data.put("address", residentAddress);
         data.put("meetingDate", selectedDate);
         data.put("meetingTime", selectedTime);
         data.put("purpose", storedPurpose);
         data.put("status", "Pending");
         data.put("requestDate", requestDate);
-        data.put("remarks", "");
+        data.put("officialRemarks", "");
         data.put("proposedDate", "");
         data.put("proposedTime", "");
         data.put("rescheduleCount", 0);
-        data.put("decidedBy", "");
-        data.put("decidedAt", "");
-        data.put("createdAt", FieldValue.serverTimestamp());
+        data.put("createdAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        data.put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp());
+        data.put("updatedBy", residentUid);
 
         db.collection("meeting_requests")
                 .add(data)
@@ -270,9 +272,9 @@ public class MeetingResidentActivity extends AppCompatActivity {
         refresh.setRefreshing(true);
         Query query = db.collection("meeting_requests");
         if (!residentUid.isEmpty()) {
-            query = query.whereEqualTo("residentUid", residentUid);
+            query = query.whereEqualTo("uid", residentUid);
         } else {
-            query = query.whereEqualTo("residentEmail", email);
+            query = query.whereEqualTo("residentEmail", email != null ? email : "");
         }
 
         query.get().addOnSuccessListener(snapshot -> {
@@ -280,17 +282,22 @@ public class MeetingResidentActivity extends AppCompatActivity {
             refresh.setRefreshing(false);
             List<MeetingRequest> requests = new ArrayList<>();
             for (QueryDocumentSnapshot doc : snapshot) {
-                MeetingRequest req = doc.toObject(MeetingRequest.class);
-                req.setDocumentId(doc.getId());
-                requests.add(req);
+                MeetingRequest req = MeetingRequest.fromDocument(doc);
+                if (req != null) {
+                    requests.add(req);
+                }
             }
             adapter.submitList(requests);
-            empty.setVisibility(requests.isEmpty() ? View.VISIBLE : View.GONE);
+            if (requests.isEmpty()) {
+                ListStateHelper.empty(empty, getString(R.string.meeting_empty));
+            } else {
+                ListStateHelper.hide(empty);
+            }
         }).addOnFailureListener(e -> {
             if (isFinishing() || isDestroyed()) return;
             refresh.setRefreshing(false);
             Log.e("Firestore", "Failed to load meeting requests", e);
-            Toast.makeText(this, "Could not load meeting requests.", Toast.LENGTH_SHORT).show();
+            ListStateHelper.error(this, empty, e, this::loadRequests);
         });
     }
 }

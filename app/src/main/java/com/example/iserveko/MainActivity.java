@@ -52,6 +52,11 @@ public class MainActivity extends AppCompatActivity {
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private CountDownTimer lockoutTimer;
     private boolean isLocked = false;
+    private boolean screenActive = false;
+    private AlertDialog totpDialog;
+    private boolean totpDialogShown = false;
+    private int totpAttempts = 0;
+    private static final int MAX_TOTP_ATTEMPTS = 5;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,14 +73,9 @@ public class MainActivity extends AppCompatActivity {
         auth = FirebaseAuth.getInstance();
         db = FirebaseFirestore.getInstance();
 
-        // Auto-login: if FirebaseUser is already signed in, route directly
+        // A persisted Firebase session is not proof that this device passed 2FA.
+        // Bind the normal login screen first; route only after the session policy check.
         FirebaseUser currentUser = auth.getCurrentUser();
-        if (currentUser != null) {
-            bindViews();
-            routeAfterLogin(currentUser, false);
-            return;
-        }
-
         bindViews();
 
         if (SessionManager.isRememberMeChecked(this)) {
@@ -91,6 +91,10 @@ public class MainActivity extends AppCompatActivity {
         forgotPasswordText.setOnClickListener(v -> sendPasswordReset());
         signupText.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, SignUpActivity.class)));
+
+        if (currentUser != null) {
+            routeAfterLogin(currentUser, false, false);
+        }
     }
 
     private void bindViews() {
@@ -176,7 +180,7 @@ public class MainActivity extends AppCompatActivity {
                         if (remember) {
                             SessionManager.setRememberedCredentials(this, email, true);
                         }
-                        routeAfterLogin(user, remember);
+                        routeAfterLogin(user, remember, true);
                     } else {
                         setLoadingState(false);
                         toast("Authentication failed.");
@@ -199,7 +203,7 @@ public class MainActivity extends AppCompatActivity {
      * 2. Check accountStatus / role to decide which dashboard to open
      * 3. Update lastLoginAt
      */
-    private void routeAfterLogin(FirebaseUser user, boolean remember) {
+    private void routeAfterLogin(FirebaseUser user, boolean remember, boolean showTotpAfterPassword) {
         if (user == null) {
             setLoadingState(false);
             return;
@@ -232,13 +236,8 @@ public class MainActivity extends AppCompatActivity {
                     String email = doc.getString("email");
                     if (email == null || email.isEmpty()) email = user.getEmail() != null ? user.getEmail() : "";
 
-                    String address = doc.getString("address");
-                    if (address == null) address = "";
-
-                    String phone = doc.getString("mobileNumber");
-                    if (phone == null || phone.isEmpty()) phone = doc.getString("phone");
-                    if (phone == null || phone.isEmpty()) phone = doc.getString("mobile");
-                    if (phone == null) phone = "";
+                    String address = UserProfileRepository.extractAddress(doc);
+                    String phone = UserProfileRepository.extractMobileNumber(doc);
 
                     boolean isOfficialRole = isOfficialRole(role);
                     boolean isEffectiveOfficial = isOfficialRole && isApprovedOfficial;
@@ -250,6 +249,21 @@ public class MainActivity extends AppCompatActivity {
                     final String finalPhone = phone;
                     final boolean finalTwoFactorEnabled = twoFactorEnabled;
                     final String legacySecret = doc.getString("totpSecret");
+
+                    if (finalTwoFactorEnabled && !showTotpAfterPassword) {
+                        if (SessionManager.isTotpVerifiedRecently(this, uid)) {
+                            updateLastLoginAt(uid);
+                            SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, finalAddress, finalPhone, isEffectiveOfficial);
+                            SessionManager.setPendingOfficial(this, isPendingOfficial);
+                            setLoadingState(false);
+                            navigateToDashboard(isEffectiveOfficial, isPendingOfficial, finalEmail);
+                        } else {
+                            auth.signOut();
+                            SessionManager.clearSession(this);
+                            setLoadingState(false);
+                        }
+                        return;
+                    }
 
                     if (finalTwoFactorEnabled) {
                         // Fetch totpSecret from private subcollection users/{uid}/private/security
@@ -271,6 +285,7 @@ public class MainActivity extends AppCompatActivity {
 
                                     setLoadingState(false);
                                     showTotpDialog(totpSecret, () -> {
+                                        SessionManager.markTotpVerified(this, uid);
                                         updateLastLoginAt(uid);
                                         SessionManager.saveUserSession(this, uid, finalFullName, finalEmail, finalAddress, finalPhone, isEffectiveOfficial);
                                         SessionManager.setPendingOfficial(this, isPendingOfficial);
@@ -311,44 +326,63 @@ public class MainActivity extends AppCompatActivity {
      * On success, calls onVerified.
      */
     private void showTotpDialog(String totpSecret, Runnable onVerified) {
+        if (totpDialogShown || isFinishing() || isDestroyed()
+                || !screenActive || getWindow() == null
+                || getWindow().getDecorView() == null
+                || !getWindow().getDecorView().isAttachedToWindow()) return;
+
+        if (totpDialog != null && totpDialog.isShowing()) totpDialog.dismiss();
+        totpDialogShown = true;
+        totpAttempts = 0;
+
         EditText inputCode = new EditText(this);
         inputCode.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         inputCode.setHint("6-Digit Code");
-        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
 
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         FrameLayout frame = new FrameLayout(this);
         frame.setPadding(pad, pad / 2, pad, 0);
         frame.addView(inputCode);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        totpDialog = new AlertDialog.Builder(this)
                 .setTitle("Two-Factor Verification")
                 .setMessage("Enter the 6-digit code from your Authenticator app:")
                 .setView(frame)
                 .setPositiveButton("Verify", null)
                 .setNegativeButton("Cancel", (d, w) -> {
+                    totpDialogShown = false;
                     auth.signOut();
                     SessionManager.clearSession(this);
                     toast("Login cancelled.");
                 })
                 .setCancelable(false)
                 .create();
+        totpDialog.show();
 
-        dialog.show();
-
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String code = inputCode.getText() != null ? inputCode.getText().toString().trim() : "";
-            if (code.length() != 6 || !code.matches("\\d{6}")) {
+        totpDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String code = inputCode.getText() == null ? "" : inputCode.getText().toString().trim();
+            if (!code.matches("\\d{6}")) {
                 inputCode.setError("Enter a valid 6-digit code");
                 return;
             }
-
-            // Validate TOTP code using software TOTP
             if (TotpUtil.isValidTotp(totpSecret, code)) {
-                dialog.dismiss();
+                AlertDialog verifiedDialog = totpDialog;
+                totpDialog = null;
+                verifiedDialog.dismiss();
                 onVerified.run();
+                return;
+            }
+            totpAttempts++;
+            if (totpAttempts >= MAX_TOTP_ATTEMPTS) {
+                AlertDialog failedDialog = totpDialog;
+                totpDialog = null;
+                failedDialog.dismiss();
+                totpDialogShown = false;
+                auth.signOut();
+                SessionManager.clearSession(this);
+                toast("Too many invalid codes. Please sign in again.");
             } else {
-                inputCode.setError("Invalid code. Please try again.");
-                toast("Invalid code. Please check your Authenticator app.");
+                inputCode.setError("Invalid code. Attempt " + totpAttempts + " of " + MAX_TOTP_ATTEMPTS + ".");
             }
         });
     }
@@ -406,6 +440,7 @@ public class MainActivity extends AppCompatActivity {
         defaultDoc.put("fullName", name);
         defaultDoc.put("email", email);
         defaultDoc.put("mobileNumber", "");
+        defaultDoc.put("address", "");
         defaultDoc.put("emailVerified", false);
         defaultDoc.put("twoFactorEnabled", false);
         defaultDoc.put("accountStatus", "active");
@@ -488,7 +523,22 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        screenActive = true;
+    }
+
+    @Override
+    protected void onStop() {
+        screenActive = false;
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        screenActive = false;
+        if (totpDialog != null && totpDialog.isShowing()) totpDialog.dismiss();
+        totpDialog = null;
         if (lockoutTimer != null) lockoutTimer.cancel();
         super.onDestroy();
     }
